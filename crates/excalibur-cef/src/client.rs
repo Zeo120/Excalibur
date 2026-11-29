@@ -1,4 +1,8 @@
-use std::sync::{mpsc::Sender, Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc::Sender,
+    Arc, Mutex,
+};
 
 use cef::{rc::Rc, *};
 use excalibur_core::DomainBlocker;
@@ -29,6 +33,12 @@ pub enum CefEvent {
         tab_id: u64,
         title: String,
     },
+    FaviconUpdated {
+        tab_id: u64,
+        width: usize,
+        height: usize,
+        rgba: Vec<u8>,
+    },
     AddressChanged {
         tab_id: u64,
         url: String,
@@ -57,6 +67,7 @@ pub enum CefEvent {
 pub struct ExcaliburClientHandle {
     tab_id: u64,
     browser: Arc<Mutex<Option<Browser>>>,
+    closing: Arc<AtomicBool>,
 }
 
 impl ExcaliburClientHandle {
@@ -64,6 +75,7 @@ impl ExcaliburClientHandle {
         Self {
             tab_id,
             browser: Arc::new(Mutex::new(None)),
+            closing: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -73,6 +85,14 @@ impl ExcaliburClientHandle {
 
     pub fn browser(&self) -> Option<Browser> {
         self.browser.lock().ok().and_then(|b| b.clone())
+    }
+
+    pub fn mark_closing(&self) {
+        self.closing.store(true, Ordering::Release);
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::Acquire)
     }
 
     fn set_browser(&self, browser: Option<Browser>) {
@@ -87,6 +107,8 @@ struct ClientContext {
     handle: ExcaliburClientHandle,
     blocker: Arc<DomainBlocker>,
     event_tx: Sender<CefEvent>,
+    last_favicon_url: Mutex<String>,
+    last_page_host: Mutex<String>,
 }
 
 pub fn build_client(
@@ -100,6 +122,8 @@ pub fn build_client(
         handle,
         blocker,
         event_tx,
+        last_favicon_url: Mutex::new(String::new()),
+        last_page_host: Mutex::new(String::new()),
     });
     ExcaliburClient::new(ctx)
 }
@@ -139,11 +163,53 @@ wrap_display_handler! {
 
     impl DisplayHandler {
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
+            if self.ctx.handle.is_closing() {
+                return;
+            }
             let title = title.map(CefString::to_string).unwrap_or_default();
             let _ = self.ctx.event_tx.send(CefEvent::TitleChanged {
                 tab_id: self.ctx.tab_id,
                 title,
             });
+        }
+
+        fn on_favicon_urlchange(
+            &self,
+            browser: Option<&mut Browser>,
+            icon_urls: Option<&mut CefStringList>,
+        ) {
+            if self.ctx.handle.is_closing() {
+                return;
+            }
+            let Some(icon_urls) = icon_urls else {
+                return;
+            };
+            let candidates = read_cef_string_list(icon_urls);
+            let chosen = candidates
+                .iter()
+                .find(|u| !u.is_empty() && !u.to_ascii_lowercase().contains(".svg"))
+                .or_else(|| candidates.iter().find(|u| !u.is_empty()))
+                .cloned();
+            let Some(icon_url) = chosen else {
+                return;
+            };
+
+            if let Ok(mut last) = self.ctx.last_favicon_url.lock() {
+                if *last == icon_url {
+                    return;
+                }
+                *last = icon_url.clone();
+            }
+
+            let host = browser
+                .and_then(|b| b.host())
+                .or_else(|| self.ctx.handle.browser().and_then(|b| b.host()));
+            let Some(host) = host else {
+                return;
+            };
+            let url_cef = CefString::from(icon_url.as_str());
+            let mut callback = ExcaliburDownloadImageCallback::new(self.ctx.clone());
+            host.download_image(Some(&url_cef), 1, 64, 0, Some(&mut callback));
         }
 
         fn on_address_change(
@@ -152,11 +218,23 @@ wrap_display_handler! {
             frame: Option<&mut Frame>,
             url: Option<&CefString>,
         ) {
+            if self.ctx.handle.is_closing() {
+                return;
+            }
             let is_main = frame.is_some_and(|f| cef::ImplFrame::is_main(f) != 0);
             if !is_main {
                 return;
             }
             let url = url.map(CefString::to_string).unwrap_or_default();
+            let host = url_host(&url);
+            if let Ok(mut prev_host) = self.ctx.last_page_host.lock() {
+                if *prev_host != host {
+                    *prev_host = host;
+                    if let Ok(mut last_icon) = self.ctx.last_favicon_url.lock() {
+                        last_icon.clear();
+                    }
+                }
+            }
             let _ = self.ctx.event_tx.send(CefEvent::AddressChanged {
                 tab_id: self.ctx.tab_id,
                 url,
@@ -197,10 +275,38 @@ wrap_life_span_handler! {
         }
 
         fn on_after_created(&self, browser: Option<&mut Browser>) {
+            if self.ctx.handle.is_closing() {
+                // Tab was closed or put to sleep while browser creation was in flight.
+                if let Some(host) = browser.and_then(|b| b.host()) {
+                    host.close_browser(1);
+                }
+                return;
+            }
             self.ctx.handle.set_browser(browser.cloned());
             let _ = self.ctx.event_tx.send(CefEvent::BrowserCreated {
                 tab_id: self.ctx.tab_id,
             });
+        }
+
+        fn do_close(&self, browser: Option<&mut Browser>) -> ::std::os::raw::c_int {
+            // Destroy only the embedded child view so closing or sleeping one tab
+            // never posts WM_CLOSE to the host window.
+            #[cfg(target_os = "windows")]
+            {
+                if let Some(hwnd) = browser.and_then(|b| b.host()).map(|h| h.window_handle().0) {
+                    if !hwnd.is_null() {
+                        unsafe {
+                            windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd as _);
+                        }
+                    }
+                }
+                1
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = browser;
+                0
+            }
         }
 
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
@@ -245,17 +351,17 @@ wrap_keyboard_handler! {
 
             let shortcut = if event.windows_key_code == 0x74 {
                 Some(BrowserShortcut::Reload)
-            } else if alt && event.windows_key_code == 0x53 {
+            } else if alt && !shift && event.windows_key_code == 0x53 {
                 Some(BrowserShortcut::ToggleSidebar)
             } else if cmd {
                 match event.windows_key_code {
-                    0x54 => Some(BrowserShortcut::NewTab),
-                    0x57 => Some(BrowserShortcut::CloseTab),
-                    0x4C => Some(BrowserShortcut::FocusOmnibox),
-                    0xDC => Some(BrowserShortcut::ToggleSidebar),
-                    0x44 => Some(BrowserShortcut::ToggleBookmark),
-                    0x42 => Some(BrowserShortcut::ToggleBookmarksDrawer),
-                    0x48 => Some(BrowserShortcut::ToggleHistoryDrawer),
+                    0x54 if !shift => Some(BrowserShortcut::NewTab),
+                    0x57 if !shift => Some(BrowserShortcut::CloseTab),
+                    0x4C if !shift => Some(BrowserShortcut::FocusOmnibox),
+                    0xDC if !shift => Some(BrowserShortcut::ToggleSidebar),
+                    0x44 if !shift => Some(BrowserShortcut::ToggleBookmark),
+                    0x42 if !shift => Some(BrowserShortcut::ToggleBookmarksDrawer),
+                    0x48 if !shift => Some(BrowserShortcut::ToggleHistoryDrawer),
                     0x52 => Some(BrowserShortcut::Reload),
                     0x09 if shift => Some(BrowserShortcut::PrevTab),
                     0x09 => Some(BrowserShortcut::NextTab),
@@ -290,6 +396,9 @@ wrap_load_handler! {
             can_go_back: ::std::os::raw::c_int,
             can_go_forward: ::std::os::raw::c_int,
         ) {
+            if self.ctx.handle.is_closing() {
+                return;
+            }
             let _ = self.ctx.event_tx.send(CefEvent::LoadingStateChanged {
                 tab_id: self.ctx.tab_id,
                 is_loading: is_loading != 0,
@@ -353,4 +462,87 @@ wrap_resource_request_handler! {
             ReturnValue::CONTINUE
         }
     }
+}
+
+wrap_download_image_callback! {
+    struct ExcaliburDownloadImageCallback {
+        ctx: Arc<ClientContext>,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(
+            &self,
+            _image_url: Option<&CefString>,
+            _http_status_code: ::std::os::raw::c_int,
+            image: Option<&mut Image>,
+        ) {
+            if self.ctx.handle.is_closing() {
+                return;
+            }
+            let Some(image) = image else {
+                return;
+            };
+            let mut width: ::std::os::raw::c_int = 0;
+            let mut height: ::std::os::raw::c_int = 0;
+            let Some(bin) = image.as_bitmap(
+                1.0,
+                ColorType::default(),
+                AlphaType::POSTMULTIPLIED,
+                Some(&mut width),
+                Some(&mut height),
+            ) else {
+                return;
+            };
+            let (Ok(w), Ok(h)) = (usize::try_from(width), usize::try_from(height)) else {
+                return;
+            };
+            if w == 0 || h == 0 {
+                return;
+            }
+            let expected = w.saturating_mul(h).saturating_mul(4);
+            let size = bin.size();
+            if size < expected {
+                return;
+            }
+            let mut rgba = vec![0u8; size];
+            let read = bin.data(Some(&mut rgba), 0);
+            rgba.truncate(expected.min(read));
+            if rgba.len() == expected {
+                let _ = self.ctx.event_tx.send(CefEvent::FaviconUpdated {
+                    tab_id: self.ctx.tab_id,
+                    width: w,
+                    height: h,
+                    rgba,
+                });
+            }
+        }
+    }
+}
+
+fn read_cef_string_list(list: &mut CefStringList) -> Vec<String> {
+    let raw: *mut sys::_cef_string_list_t = list.into();
+    if raw.is_null() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    unsafe {
+        let count = sys::cef_string_list_size(raw);
+        for i in 0..count {
+            let mut value = std::mem::zeroed();
+            if sys::cef_string_list_value(raw, i, &mut value) != 0 {
+                out.push(CefString::from(std::ptr::from_ref(&value)).to_string());
+            }
+        }
+    }
+    out
+}
+
+fn url_host(url: &str) -> String {
+    url.split("://")
+        .nth(1)
+        .unwrap_or(url)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }

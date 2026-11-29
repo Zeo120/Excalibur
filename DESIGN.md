@@ -116,8 +116,12 @@ Flat tonal hierarchy using `BG_SHELL` -> `BG_SURFACE` -> `BG_PILL` -> `BG_HOVER`
 
 - **Icon Button (`icons::icon_button` / `icon_button_sized`)**: Transparent and borderless at rest, revealing `BG_HOVER` pill fill on hover and `ACCENT_SOFT` when selected.
 - **URL Pill**: Houses HTTPS lock icon, select-all-on-focus `TextEdit`, inline `Shield` toggle + blocked counter, and `Star` bookmark button.
-- **Tab Row / Pill**: Displays domain monogram (or loading dot / sleeping moon), truncated title, right-click context menu, middle-click close, and a close `×` target visible only on hover or active state.
+- **Tab Row / Pill**: Displays the site's live favicon (falling back to a domain monogram or pin icon, or loading dot / sleeping moon), truncated title, right-click context menu, middle-click close, and a close `×` target visible only on hover or active state. Closing the last remaining tab opens a fresh home tab rather than exiting the host window.
 - **Sleeping Tab Card**: Centered `BG_SURFACE` card over `BG_FIELD` backdrop with moon icon, truncated URL, and `Wake Tab` action.
+
+## Build & Release Packaging
+
+- [scripts/build-release.ps1](scripts/build-release.ps1) terminates any running `excalibur` binary, runs `cargo fmt`, `cargo clippy`, `cargo test --workspace`, and `cargo build --release -p excalibur-app`, then deletes intermediate `debug` / `release/build` / `release/incremental` / `release/examples` / PDB/D artifacts and `%TEMP%\excalibur_*` caches.
 
 ## Do's and Don'ts
 

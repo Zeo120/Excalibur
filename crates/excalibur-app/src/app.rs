@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -55,10 +56,12 @@ pub struct ExcaliburBrowserApp {
     storage: Storage,
     runtime: Rc<CefRuntime>,
     tabs: TabManager,
+    favicons: HashMap<u64, egui::TextureHandle>,
     drawer: DrawerState,
     omnibox_id: egui::Id,
     omnibox_text: String,
     focus_omnibox_next_frame: bool,
+    focus_host_next_frame: bool,
     compact_mode: bool,
     last_bounds: Option<(i32, i32, i32, i32)>,
     last_window_title: String,
@@ -96,10 +99,12 @@ impl ExcaliburBrowserApp {
             storage,
             runtime,
             tabs,
+            favicons: HashMap::new(),
             drawer,
             omnibox_id: egui::Id::unique("excalibur_omnibox"),
             omnibox_text: initial_url,
             focus_omnibox_next_frame: false,
+            focus_host_next_frame: false,
             compact_mode: false,
             last_bounds: None,
             last_window_title: "Excalibur".to_owned(),
@@ -112,7 +117,7 @@ impl ExcaliburBrowserApp {
         self.tabs.active_tab_id()
     }
 
-    fn open_new_tab(&mut self, url: String, focus_omnibox: bool) {
+    fn open_new_tab(&mut self, ctx: &egui::Context, url: String, focus_omnibox: bool) {
         let prev_id = self.active_tab_id();
         let new_id = self.tabs.open_tab(url.clone());
         if let Some(prev) = prev_id {
@@ -120,9 +125,12 @@ impl ExcaliburBrowserApp {
                 self.runtime.set_browser_visible(prev, false);
             }
         }
-        self.omnibox_text = url;
         self.last_bounds = None;
         self.focus_omnibox_next_frame = focus_omnibox;
+        if focus_omnibox {
+            self.focus_host_next_frame = true;
+        }
+        self.sync_active_tab_ui(ctx, new_id);
     }
 
     fn switch_to_tab(&mut self, ctx: &egui::Context, target_id: u64) {
@@ -144,9 +152,13 @@ impl ExcaliburBrowserApp {
     }
 
     fn sleep_tab(&mut self, tab_id: u64) {
+        let was_active = self.active_tab_id() == Some(tab_id);
         self.runtime.close_browser(tab_id);
         self.tabs.mark_sleeping(tab_id);
         self.last_bounds = None;
+        if was_active {
+            self.focus_host_next_frame = true;
+        }
     }
 
     fn sleep_all_idle(&mut self) {
@@ -167,18 +179,22 @@ impl ExcaliburBrowserApp {
         if !self.tabs.close_tab(target_id) {
             return;
         }
+        self.favicons.remove(&target_id);
         self.runtime.close_browser(target_id);
 
         if let Some(new_active) = self.active_tab_id() {
             if was_active {
                 if self.runtime.has_browser(new_active) {
                     self.runtime.set_browser_visible(new_active, true);
+                    self.runtime.focus_browser(new_active);
+                } else {
+                    self.focus_host_next_frame = true;
                 }
                 self.last_bounds = None;
                 self.sync_active_tab_ui(ctx, new_active);
             }
         } else {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.open_new_tab(ctx, self.config.home_url.clone(), true);
         }
     }
 
@@ -218,19 +234,29 @@ impl ExcaliburBrowserApp {
         }
     }
 
-    fn process_cef_events(&mut self, ctx: &egui::Context, omnibox_focused: bool) {
-        let active_id = self.active_tab_id();
+    fn process_cef_events(&mut self, ctx: &egui::Context) {
         for event in self.runtime.poll_events() {
+            let active_id = self.active_tab_id();
+            let omnibox_focused =
+                ctx.memory(|m| m.has_focus(self.omnibox_id)) || self.focus_omnibox_next_frame;
             match event {
                 CefEvent::ContextInitialized => {
                     ctx.request_repaint();
                 }
                 CefEvent::BrowserCreated { tab_id } => {
+                    let should_close = self.tabs.tab(tab_id).is_none_or(|t| t.is_sleeping);
+                    if should_close {
+                        self.runtime.close_browser(tab_id);
+                        continue;
+                    }
                     if let Some(tab) = self.tabs.tab_mut(tab_id) {
                         tab.browser_created = true;
                     }
                     if Some(tab_id) == active_id {
                         self.last_bounds = None;
+                        if omnibox_focused {
+                            self.focus_host_next_frame = true;
+                        }
                     } else {
                         self.runtime.set_browser_visible(tab_id, false);
                     }
@@ -243,14 +269,45 @@ impl ExcaliburBrowserApp {
                     if Some(tab_id) == active_id {
                         self.update_window_title(ctx, &title);
                     }
+                    ctx.request_repaint();
+                }
+                CefEvent::FaviconUpdated {
+                    tab_id,
+                    width,
+                    height,
+                    rgba,
+                } => {
+                    if self.tabs.tab(tab_id).is_some()
+                        && width > 0
+                        && height > 0
+                        && rgba.len() == width.saturating_mul(height).saturating_mul(4)
+                    {
+                        let image =
+                            egui::ColorImage::from_rgba_unmultiplied([width, height], &rgba);
+                        let tex = ctx.load_texture(
+                            format!("excalibur_favicon_{tab_id}"),
+                            image,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        self.favicons.insert(tab_id, tex);
+                        ctx.request_repaint();
+                    }
                 }
                 CefEvent::AddressChanged { tab_id, url } => {
+                    let host_changed = self
+                        .tabs
+                        .tab(tab_id)
+                        .is_some_and(|t| domain_label(&t.url, "") != domain_label(&url, ""));
+                    if host_changed {
+                        self.favicons.remove(&tab_id);
+                    }
                     if let Some(tab) = self.tabs.tab_mut(tab_id) {
                         tab.url = url.clone();
                     }
                     if Some(tab_id) == active_id && !omnibox_focused {
                         self.omnibox_text = url;
                     }
+                    ctx.request_repaint();
                 }
                 CefEvent::LoadingStateChanged {
                     tab_id,
@@ -277,18 +334,23 @@ impl ExcaliburBrowserApp {
                             }
                         }
                     }
+                    ctx.request_repaint();
                 }
                 CefEvent::RequestBlocked { tab_id, .. } => {
                     self.tabs.increment_blocked(tab_id);
+                    ctx.request_repaint();
                 }
                 CefEvent::OpenPopup { url } => {
-                    self.open_new_tab(url, false);
+                    self.open_new_tab(ctx, url, false);
+                    ctx.request_repaint();
                 }
                 CefEvent::Shortcut(shortcut) => {
                     self.execute_shortcut(ctx, shortcut);
+                    ctx.request_repaint();
                 }
                 CefEvent::BrowserClosed { tab_id } => {
                     self.runtime.prune_closed(tab_id);
+                    ctx.request_repaint();
                 }
             }
         }
@@ -300,11 +362,22 @@ impl ExcaliburBrowserApp {
         };
         let target = normalize_url_or_search(&self.omnibox_text, &self.config.search_template);
         self.omnibox_text = target.clone();
+        let host_changed = self
+            .tabs
+            .tab(active_id)
+            .is_some_and(|t| domain_label(&t.url, "") != domain_label(&target, ""));
+        if host_changed {
+            self.favicons.remove(&active_id);
+        }
         if let Some(tab) = self.tabs.tab_mut(active_id) {
             tab.url = target.clone();
             tab.is_sleeping = false;
         }
-        self.runtime.navigate(active_id, &target);
+        if self.runtime.has_browser(active_id) {
+            self.runtime.navigate(active_id, &target);
+        } else {
+            self.last_bounds = None;
+        }
     }
 
     fn toggle_bookmark_active(&mut self) {
@@ -336,7 +409,7 @@ impl ExcaliburBrowserApp {
     fn execute_shortcut(&mut self, ctx: &egui::Context, shortcut: BrowserShortcut) {
         match shortcut {
             BrowserShortcut::NewTab => {
-                self.open_new_tab(self.config.home_url.clone(), true);
+                self.open_new_tab(ctx, self.config.home_url.clone(), true);
             }
             BrowserShortcut::CloseTab => {
                 if let Some(active) = self.tabs.active_tab() {
@@ -358,6 +431,7 @@ impl ExcaliburBrowserApp {
             }
             BrowserShortcut::FocusOmnibox => {
                 self.focus_omnibox_next_frame = true;
+                self.focus_host_next_frame = true;
             }
             BrowserShortcut::ToggleSidebar => {
                 self.compact_mode = !self.compact_mode;
@@ -369,10 +443,16 @@ impl ExcaliburBrowserApp {
             BrowserShortcut::ToggleBookmarksDrawer => {
                 self.drawer
                     .toggle(ActiveDrawer::Bookmarks, &self.storage, &self.config);
+                if self.drawer.active.is_some() {
+                    self.focus_host_next_frame = true;
+                }
             }
             BrowserShortcut::ToggleHistoryDrawer => {
                 self.drawer
                     .toggle(ActiveDrawer::History, &self.storage, &self.config);
+                if self.drawer.active.is_some() {
+                    self.focus_host_next_frame = true;
+                }
             }
             BrowserShortcut::Reload => {
                 if let Some(active_id) = self.active_tab_id() {
@@ -402,16 +482,16 @@ impl ExcaliburBrowserApp {
         ) = ctx.input(|i| {
             let cmd = i.modifiers.command;
             let shift = i.modifiers.shift;
-            let alt_only = i.modifiers.alt && !cmd;
+            let alt_only = i.modifiers.alt && !cmd && !shift;
             (
-                cmd && i.key_pressed(egui::Key::T),
-                cmd && i.key_pressed(egui::Key::W),
-                cmd && i.key_pressed(egui::Key::L),
-                cmd && i.key_pressed(egui::Key::Backslash),
+                cmd && !shift && i.key_pressed(egui::Key::T),
+                cmd && !shift && i.key_pressed(egui::Key::W),
+                cmd && !shift && i.key_pressed(egui::Key::L),
+                cmd && !shift && i.key_pressed(egui::Key::Backslash),
                 alt_only && i.key_pressed(egui::Key::S),
-                cmd && i.key_pressed(egui::Key::D),
-                cmd && i.key_pressed(egui::Key::B),
-                cmd && i.key_pressed(egui::Key::H),
+                cmd && !shift && i.key_pressed(egui::Key::D),
+                cmd && !shift && i.key_pressed(egui::Key::B),
+                cmd && !shift && i.key_pressed(egui::Key::H),
                 i.key_pressed(egui::Key::F5) || (cmd && i.key_pressed(egui::Key::R)),
                 cmd && !shift && i.key_pressed(egui::Key::Tab),
                 cmd && shift && i.key_pressed(egui::Key::Tab),
@@ -477,13 +557,13 @@ impl ExcaliburBrowserApp {
             self.wake_tab(id);
         }
         if let Some(url) = actions.duplicate_url {
-            self.open_new_tab(url, false);
+            self.open_new_tab(ctx, url, false);
         }
         if let Some(id) = actions.close {
             self.close_tab(ctx, id);
         }
         if actions.open_new {
-            self.open_new_tab(self.config.home_url.clone(), true);
+            self.open_new_tab(ctx, self.config.home_url.clone(), true);
         }
     }
 
@@ -563,8 +643,14 @@ impl ExcaliburBrowserApp {
             .inner_margin(egui::Margin::symmetric(8, 4))
             .stroke(stroke);
 
-        let trailing_width = if snap.tab_blocked > 0 { 66.0 } else { 46.0 };
-        let text_width = (pill_width - 16.0 - 18.0 - trailing_width).max(60.0);
+        let count_width = if snap.tab_blocked > 0 {
+            let digits = snap.tab_blocked.to_string().len() as f32;
+            digits * 6.5 + 6.0
+        } else {
+            0.0
+        };
+        let trailing_width = 50.0 + count_width;
+        let text_width = (pill_width - 16.0 - 17.0 - trailing_width).max(40.0);
 
         pill_frame.show(ui, |ui| {
             let content_w = (pill_width - 16.0).max(110.0);
@@ -605,6 +691,12 @@ impl ExcaliburBrowserApp {
                     }
 
                     actions.omnibox_focused = output.response.has_focus();
+                    if output.response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))
+                    {
+                        output.response.surrender_focus();
+                        self.omnibox_text = snap.current_url.clone();
+                        actions.omnibox_focused = false;
+                    }
                     if output.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
                     {
                         actions.submit_navigation = true;
@@ -810,7 +902,8 @@ impl ExcaliburBrowserApp {
                         ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
                         for tab in &pinned_tabs {
                             let is_active = Some(tab.id) == snap.active_id;
-                            render_pinned_tile(ui, tab, is_active, &mut tab_actions);
+                            let favicon = self.favicons.get(&tab.id);
+                            render_pinned_tile(ui, tab, favicon, is_active, &mut tab_actions);
                         }
                     });
                     ui.add_space(6.0);
@@ -838,7 +931,14 @@ impl ExcaliburBrowserApp {
                             ui.spacing_mut().item_spacing.y = 3.0;
                             for tab in &unpinned_tabs {
                                 let is_active = Some(tab.id) == snap.active_id;
-                                render_vertical_tab_row(ui, tab, is_active, &mut tab_actions);
+                                let favicon = self.favicons.get(&tab.id);
+                                render_vertical_tab_row(
+                                    ui,
+                                    tab,
+                                    favicon,
+                                    is_active,
+                                    &mut tab_actions,
+                                );
                             }
 
                             ui.add_space(4.0);
@@ -901,9 +1001,11 @@ impl ExcaliburBrowserApp {
                                     ui.spacing_mut().item_spacing.x = 4.0;
                                     for tab in &all_tabs {
                                         let is_active = Some(tab.id) == snap.active_id;
+                                        let favicon = self.favicons.get(&tab.id);
                                         render_compact_tab_pill(
                                             ui,
                                             tab,
+                                            favicon,
                                             is_active,
                                             &mut tab_actions,
                                         );
@@ -935,11 +1037,16 @@ impl eframe::App for ExcaliburBrowserApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.process_cef_events(&ctx);
         self.handle_shortcuts(&ctx);
-        if ui.input(|i| i.pointer.any_pressed()) || self.focus_omnibox_next_frame {
+        if ui.input(|i| i.pointer.any_pressed())
+            || self.focus_omnibox_next_frame
+            || self.focus_host_next_frame
+        {
             if let Ok(window_handle) = frame.window_handle() {
                 self.runtime.focus_host_window(window_handle.as_raw());
             }
+            self.focus_host_next_frame = false;
         }
 
         let (active_id, can_back, can_forward, is_loading, is_sleeping, current_url, tab_blocked) =
@@ -966,7 +1073,7 @@ impl eframe::App for ExcaliburBrowserApp {
             can_forward,
             is_loading,
             is_sleeping,
-            current_url: current_url.clone(),
+            current_url,
             is_bookmarked,
             tab_blocked,
             idle_sleepable_count: self.tabs.idle_sleepable_ids().len(),
@@ -1001,7 +1108,7 @@ impl eframe::App for ExcaliburBrowserApp {
                     self.navigate_omnibox();
                 }
                 DrawerAction::OpenNewTab(url) => {
-                    self.open_new_tab(url, false);
+                    self.open_new_tab(&ctx, url, false);
                 }
                 DrawerAction::SaveSettings(new_cfg) => {
                     self.runtime.blocker().set_enabled(new_cfg.ad_block_enabled);
@@ -1011,8 +1118,6 @@ impl eframe::App for ExcaliburBrowserApp {
                 }
             }
         }
-
-        self.process_cef_events(&ctx, chrome.omnibox_focused);
 
         let inset_margin = if self.compact_mode {
             egui::Margin {
@@ -1045,7 +1150,13 @@ impl eframe::App for ExcaliburBrowserApp {
                     egui::StrokeKind::Inside,
                 );
 
-                let Some(tab_id) = self.active_tab_id() else {
+                // Re-read after chrome/drawer mutations so waking or navigating a sleeping tab
+                // updates the central viewport within the same frame.
+                let Some((tab_id, is_sleeping, current_url)) = self
+                    .tabs
+                    .active_tab()
+                    .map(|t| (t.id, t.is_sleeping, t.url.clone()))
+                else {
                     return;
                 };
                 if is_sleeping {
@@ -1122,6 +1233,11 @@ impl eframe::App for ExcaliburBrowserApp {
                             ) {
                                 Ok(_) => {
                                     self.last_bounds = Some(bounds);
+                                    if ctx.memory(|m| m.has_focus(self.omnibox_id))
+                                        || self.focus_omnibox_next_frame
+                                    {
+                                        self.runtime.focus_host_window(window_handle.as_raw());
+                                    }
                                 }
                                 Err(err) => {
                                     tracing::error!("Failed to spawn CEF child browser: {err}");
@@ -1156,7 +1272,20 @@ fn paint_hairline_rule(ui: &mut egui::Ui, width: f32) {
     );
 }
 
-fn render_pinned_tile(ui: &mut egui::Ui, tab: &TabInfo, is_active: bool, actions: &mut TabActions) {
+fn paint_favicon(ui: &egui::Ui, center: egui::Pos2, size: f32, texture: &egui::TextureHandle) {
+    let rect = egui::Rect::from_center_size(center, egui::vec2(size, size));
+    egui::Image::new((texture.id(), rect.size()))
+        .corner_radius(egui::CornerRadius::same(3))
+        .paint_at(ui, rect);
+}
+
+fn render_pinned_tile(
+    ui: &mut egui::Ui,
+    tab: &TabInfo,
+    favicon: Option<&egui::TextureHandle>,
+    is_active: bool,
+    actions: &mut TabActions,
+) {
     let size = egui::vec2(68.0, 32.0);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let bg = if is_active {
@@ -1179,18 +1308,23 @@ fn render_pinned_tile(ui: &mut egui::Ui, tab: &TabInfo, is_active: bool, actions
         egui::StrokeKind::Inside,
     );
 
-    let pin_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.min.x + 12.0, rect.center().y),
-        egui::vec2(10.0, 10.0),
-    );
-    let badge_color = if is_active {
-        theme::ACCENT
-    } else if tab.is_sleeping {
-        theme::STATUS_WARNING
+    let icon_center = egui::pos2(rect.min.x + 13.0, rect.center().y);
+    if !tab.is_sleeping {
+        if let Some(tex) = favicon {
+            paint_favicon(ui, icon_center, 14.0, tex);
+        } else {
+            let pin_rect = egui::Rect::from_center_size(icon_center, egui::vec2(10.0, 10.0));
+            let badge_color = if is_active {
+                theme::ACCENT
+            } else {
+                theme::TEXT_SECONDARY
+            };
+            paint_icon(ui.painter(), pin_rect, IconKind::Pin, badge_color);
+        }
     } else {
-        theme::TEXT_SECONDARY
-    };
-    paint_icon(ui.painter(), pin_rect, IconKind::Pin, badge_color);
+        let pin_rect = egui::Rect::from_center_size(icon_center, egui::vec2(10.0, 10.0));
+        paint_icon(ui.painter(), pin_rect, IconKind::Pin, theme::STATUS_WARNING);
+    }
 
     let short = truncate_text(&domain_label(&tab.url, &tab.title), 6);
     let text_color = if is_active {
@@ -1199,7 +1333,7 @@ fn render_pinned_tile(ui: &mut egui::Ui, tab: &TabInfo, is_active: bool, actions
         theme::TEXT_SECONDARY
     };
     ui.painter().text(
-        egui::pos2(rect.min.x + 22.0, rect.center().y),
+        egui::pos2(rect.min.x + 23.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         short,
         egui::FontId::proportional(11.5),
@@ -1216,15 +1350,13 @@ fn render_pinned_tile(ui: &mut egui::Ui, tab: &TabInfo, is_active: bool, actions
 fn render_vertical_tab_row(
     ui: &mut egui::Ui,
     tab: &TabInfo,
+    favicon: Option<&egui::TextureHandle>,
     is_active: bool,
     actions: &mut TabActions,
 ) {
     let width = ui.available_width();
     let (row_rect, _) = ui.allocate_exact_size(egui::vec2(width, 30.0), egui::Sense::hover());
-    let row_hovered = ui
-        .ctx()
-        .pointer_hover_pos()
-        .is_some_and(|p| row_rect.contains(p));
+    let row_hovered = ui.rect_contains_pointer(row_rect);
     let show_close = (row_hovered || is_active) && !tab.pinned;
 
     let close_size = 20.0;
@@ -1267,7 +1399,7 @@ fn render_vertical_tab_row(
         egui::StrokeKind::Inside,
     );
 
-    // Leading status badge or domain monogram
+    // Leading status badge, favicon, or domain monogram
     let icon_center = egui::pos2(row_rect.min.x + 15.0, row_rect.center().y);
     if tab.is_loading {
         ui.painter().circle_filled(icon_center, 3.5, theme::ACCENT);
@@ -1278,6 +1410,8 @@ fn render_vertical_tab_row(
             IconKind::Sleep,
             theme::STATUS_WARNING,
         );
+    } else if let Some(tex) = favicon {
+        paint_favicon(ui, icon_center, 16.0, tex);
     } else {
         let chip_rect = egui::Rect::from_center_size(icon_center, egui::vec2(18.0, 18.0));
         let chip_fill = if is_active {
@@ -1391,16 +1525,14 @@ fn render_new_tab_row(ui: &mut egui::Ui) -> bool {
 fn render_compact_tab_pill(
     ui: &mut egui::Ui,
     tab: &TabInfo,
+    favicon: Option<&egui::TextureHandle>,
     is_active: bool,
     actions: &mut TabActions,
 ) {
     let label = truncate_text(&tab.title, if tab.pinned { 10 } else { 18 });
     let pill_w = if tab.pinned { 96.0 } else { 150.0 };
     let (pill_rect, _) = ui.allocate_exact_size(egui::vec2(pill_w, 26.0), egui::Sense::hover());
-    let hovered = ui
-        .ctx()
-        .pointer_hover_pos()
-        .is_some_and(|p| pill_rect.contains(p));
+    let hovered = ui.rect_contains_pointer(pill_rect);
     let show_close = (hovered || is_active) && !tab.pinned;
 
     let close_rect = egui::Rect::from_center_size(
@@ -1443,7 +1575,18 @@ fn render_compact_tab_pill(
     );
 
     let icon_center = egui::pos2(pill_rect.min.x + 12.0, pill_rect.center().y);
-    if tab.pinned {
+    if tab.is_loading {
+        ui.painter().circle_filled(icon_center, 3.0, theme::ACCENT);
+    } else if tab.is_sleeping {
+        paint_icon(
+            ui.painter(),
+            egui::Rect::from_center_size(icon_center, egui::vec2(10.0, 10.0)),
+            IconKind::Sleep,
+            theme::STATUS_WARNING,
+        );
+    } else if let Some(tex) = favicon {
+        paint_favicon(ui, icon_center, 14.0, tex);
+    } else if tab.pinned {
         paint_icon(
             ui.painter(),
             egui::Rect::from_center_size(icon_center, egui::vec2(9.0, 9.0)),
@@ -1453,15 +1596,6 @@ fn render_compact_tab_pill(
             } else {
                 theme::TEXT_SECONDARY
             },
-        );
-    } else if tab.is_loading {
-        ui.painter().circle_filled(icon_center, 3.0, theme::ACCENT);
-    } else if tab.is_sleeping {
-        paint_icon(
-            ui.painter(),
-            egui::Rect::from_center_size(icon_center, egui::vec2(10.0, 10.0)),
-            IconKind::Sleep,
-            theme::STATUS_WARNING,
         );
     } else {
         ui.painter().text(
@@ -1553,11 +1687,16 @@ fn render_tab_context_menu(ui: &mut egui::Ui, tab: &TabInfo, actions: &mut TabAc
 }
 
 fn domain_label(url: &str, fallback: &str) -> String {
-    let host = url
+    let authority = url
         .split("://")
         .nth(1)
         .unwrap_or(url)
         .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = host_port
+        .split(':')
         .next()
         .unwrap_or("")
         .trim_start_matches("www.");

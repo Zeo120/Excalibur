@@ -31,6 +31,7 @@ pub struct CefRuntime {
     event_rx: std::sync::mpsc::Receiver<CefEvent>,
     event_tx: std::sync::mpsc::Sender<CefEvent>,
     browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
+    closing_browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
     shutdown_done: AtomicBool,
 }
 
@@ -123,6 +124,7 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
         event_rx,
         event_tx,
         browsers: Arc::new(Mutex::new(Vec::new())),
+        closing_browsers: Arc::new(Mutex::new(Vec::new())),
         shutdown_done: AtomicBool::new(false),
     }))
 }
@@ -220,6 +222,15 @@ impl CefRuntime {
         focus_native_parent(parent);
     }
 
+    /// Gives focus to the child browser view for `tab_id` when active.
+    pub fn focus_browser(&self, tab_id: u64) {
+        self.with_browser(tab_id, |browser| {
+            if let Some(host) = browser.host() {
+                host.set_focus(1);
+            }
+        });
+    }
+
     /// Shows or hides the child browser view for `tab_id` and notifies Chromium compositor.
     pub fn set_browser_visible(&self, tab_id: u64, visible: bool) {
         self.with_browser(tab_id, |browser| {
@@ -236,15 +247,28 @@ impl CefRuntime {
 
     /// Requests closure of the CEF browser associated with `tab_id`.
     pub fn close_browser(&self, tab_id: u64) {
-        if let Some(handle) = self
-            .browsers
-            .lock()
-            .ok()
-            .and_then(|list| list.iter().find(|h| h.tab_id() == tab_id).cloned())
-        {
+        let mut removed = Vec::new();
+        if let Ok(mut list) = self.browsers.lock() {
+            let mut idx = 0;
+            while idx < list.len() {
+                if list[idx].tab_id() == tab_id {
+                    removed.push(list.swap_remove(idx));
+                } else {
+                    idx += 1;
+                }
+            }
+        }
+
+        for handle in removed {
+            handle.mark_closing();
             if let Some(browser) = handle.browser() {
                 if let Some(host) = browser.host() {
                     host.close_browser(1);
+                }
+            }
+            if handle.browser().is_some() {
+                if let Ok(mut closing) = self.closing_browsers.lock() {
+                    closing.push(handle);
                 }
             }
         }
@@ -254,6 +278,9 @@ impl CefRuntime {
     pub fn prune_closed(&self, tab_id: u64) {
         if let Ok(mut list) = self.browsers.lock() {
             list.retain(|h| h.tab_id() != tab_id || h.browser().is_some());
+        }
+        if let Ok(mut closing) = self.closing_browsers.lock() {
+            closing.retain(|h| h.tab_id() != tab_id || h.browser().is_some());
         }
     }
 
@@ -305,13 +332,17 @@ impl CefRuntime {
             return;
         }
 
-        let handles: Vec<ExcaliburClientHandle> = self
+        let mut handles: Vec<ExcaliburClientHandle> = self
             .browsers
             .lock()
             .map(|list| list.clone())
             .unwrap_or_default();
+        if let Ok(closing) = self.closing_browsers.lock() {
+            handles.extend(closing.iter().cloned());
+        }
 
         for handle in &handles {
+            handle.mark_closing();
             if let Some(browser) = handle.browser() {
                 if let Some(host) = browser.host() {
                     host.close_browser(1);
@@ -330,6 +361,9 @@ impl CefRuntime {
 
         if let Ok(mut list) = self.browsers.lock() {
             list.clear();
+        }
+        if let Ok(mut closing) = self.closing_browsers.lock() {
+            closing.clear();
         }
         drop(handles);
 

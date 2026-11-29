@@ -31,10 +31,11 @@ Strict low-RAM Chromium: native Rust UI chrome (no secondary JS/Electron runtime
 ## Capabilities and Constraints
 
 - **Implemented capabilities**:
-  - Multi-tab native `egui` tab strip and toolbar (`excalibur-app`) driving embedded native CEF child browsers (`excalibur-cef`).
+  - Multi-tab native `egui` tab strip and toolbar (`excalibur-app`) driving embedded native CEF child browsers (`excalibur-cef`), with live per-tab favicons (`on_favicon_urlchange` + `download_image`) and isolated child-HWND closure (`do_close` + opening a home tab when the last tab closes).
   - Live OS process-tree memory sampler (`excalibur-core::memory::sample_process_tree_memory`) reading Windows Toolhelp + `K32GetProcessMemoryInfo` (and `/proc` on Linux).
   - Built-in `DomainBlocker` canceling matched ad/tracker/telemetry subresource requests in `on_before_resource_load` while preserving top-level main-frame navigation.
   - SQLite persistence (`rusqlite`) for bookmarks, history, `renderer_process_limit`, `tab_sleep_timeout_secs`, `home_url`, `search_template`, and `ad_block_enabled`.
+  - Automated release packaging & intermediate artifact cleanup via `scripts/build-release.ps1`.
 - **Technical constraints**:
   - Chromium background services, breakpad, sync, component updates, domain reliability, pings, speech API, and extensions are disabled at CEF startup (`--do-not-de-elevate`, `--renderer-process-limit`).
   - No secondary webview or JS runtime for browser chrome.

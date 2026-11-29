@@ -1,32 +1,52 @@
 # Excalibur
 
-Status: Active Pivot to a Low-Memory Chromium-Based Browser
+Status: Active Chromium-Based Browser (`eframe`/`egui` + CEF `RuntimeStyle::ALLOY`)
 
-## Background
+## Overview
 
-Excalibur began as a research project to build a web browser from scratch without Chromium. During research, the project pivoted to building a Chromium-based browser instead of maintaining a custom rendering engine.
+Excalibur is a low-memory desktop browser written in Rust. Native browser chrome runs in `eframe`/`egui` with no secondary JavaScript/Electron UI runtime, while web pages render in embedded Chromium child views via CEF.
 
-The repository was cleared to `README.md` so the new Chromium-based implementation can start cleanly without legacy code from the earlier prototype.
+## Workspace Architecture
 
-## Architecture Direction
+- **[crates/excalibur-core](crates/excalibur-core)**:
+  - `TabManager`: Multi-tab state, pinning, cycling, and idle/manual tab sleeping & waking.
+  - `DomainBlocker`: Pre-network ad/tracker domain matching.
+  - `Storage`: SQLite WAL persistence for bookmarks, browsing history, and `BrowserConfig` settings.
+  - `normalize_url_or_search`: Omnibox URL vs. search query normalization.
+  - `sample_process_tree_memory`: Live OS host + descendant Chromium RAM sampler (Windows Toolhelp / Linux `/proc`).
+- **[crates/excalibur-cef](crates/excalibur-cef)**:
+  - `CefRuntime`: CEF initialization (`no_sandbox`, `external_message_pump`, `--renderer-process-limit`, background services stripped), child browser lifecycle, visibility/resize management, and clean shutdown.
+  - `ExcaliburClientHandle` / handlers: Custom Windows `do_close` destroying only the child HWND (so closing one tab never closes the browser window), popup routing to managed tabs, shortcut interception, subresource blocking, and favicon fetching via `on_favicon_urlchange` + `download_image`.
+- **[crates/excalibur-app](crates/excalibur-app)**:
+  - Zen-inspired dark zinc chrome (`240pt` vertical sidebar toggleable to a `42pt` compact top bar via `Ctrl+\` or `Alt+S`).
+  - Integrated URL pill (HTTPS lock, select-all omnibox, tracker shield + count, bookmark star), tab favicons with domain monogram fallback, sleeping-tab restore cards, and Bookmarks / History / Settings drawers.
 
-- **Host Language**: **Rust** (retained from the original choice). No garbage collector, low baseline memory footprint, and direct control over OS resources.
-- **Rendering Layer**: **Chromium** via a thin native embedding layer (CEF or OS-provided WebView2 on Windows to share the system runtime and reduce disk and RAM duplication), rather than Electron or a Node.js-based shell.
-- **UI Chrome**: Lightweight native UI instead of a second embedded web view for browser tabs, toolbars, and menus.
+## Shortcuts
 
-## Memory Constraints
+- `Ctrl+T` / `Ctrl+W`: New tab / Close tab (closing the last unpinned tab opens a new home tab)
+- `Ctrl+Tab` / `Ctrl+Shift+Tab`: Next / Previous tab
+- `Ctrl+L` / `Escape`: Focus omnibox / Revert and unfocus omnibox
+- `Ctrl+\` or `Alt+S`: Toggle vertical sidebar and compact top bar
+- `Ctrl+D` / `Ctrl+B` / `Ctrl+H`: Bookmark page / Bookmarks drawer / History drawer
+- `Ctrl+R` or `F5`: Reload (or wake sleeping tab)
 
-Because Chromium's multi-process model can consume large amounts of RAM, the design prioritizes keeping total memory usage low:
+## Building & Testing
 
-- Keep the browser host process minimal (no secondary JS runtime for UI chrome).
-- Discard or hibernate inactive background tabs after an idle timeout.
-- Cap and consolidate renderer processes where isolation policy allows.
-- Avoid background telemetry, bundled extensions, and unused Chromium services.
+Run the helper script from PowerShell (sets up MSVC/CMake/Ninja/Windows SDK/CEF paths, runs checks, builds release, and cleans intermediate build artifacts):
 
-## Current State
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
+```
 
-- Repository reset to `README.md` only.
-- Next step: finalize the Chromium embedding target (`cef` vs `WebView2`) and scaffold the minimal Rust shell and tab manager.
+Or run workspace checks manually:
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+The release runtime is emitted at `D:\dev\excalibur-t\release\excalibur.exe` (or `<CARGO_TARGET_DIR>\release\excalibur.exe`).
 
 ## License
 

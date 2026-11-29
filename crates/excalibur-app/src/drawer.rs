@@ -163,11 +163,20 @@ impl DrawerState {
                             {
                                 action = Some(DrawerAction::NavigateActive(bm.url.clone()));
                             }
-                            ui.label(
-                                egui::RichText::new(truncate_text(&bm.url, 32))
-                                    .size(11.0)
-                                    .color(theme::TEXT_SECONDARY),
-                            );
+                            if ui
+                                .add(
+                                    egui::Label::new(
+                                        egui::RichText::new(truncate_text(&bm.url, 32))
+                                            .size(11.0)
+                                            .color(theme::TEXT_SECONDARY),
+                                    )
+                                    .sense(egui::Sense::click()),
+                                )
+                                .on_hover_text(&bm.url)
+                                .clicked()
+                            {
+                                action = Some(DrawerAction::NavigateActive(bm.url.clone()));
+                            }
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if icon_button(ui, IconKind::Close, true, false, None)
@@ -247,11 +256,20 @@ impl DrawerState {
                             {
                                 action = Some(DrawerAction::NavigateActive(item.url.clone()));
                             }
-                            ui.label(
-                                egui::RichText::new(truncate_text(&item.url, 36))
-                                    .size(11.0)
-                                    .color(theme::TEXT_SECONDARY),
-                            );
+                            if ui
+                                .add(
+                                    egui::Label::new(
+                                        egui::RichText::new(truncate_text(&item.url, 36))
+                                            .size(11.0)
+                                            .color(theme::TEXT_SECONDARY),
+                                    )
+                                    .sense(egui::Sense::click()),
+                                )
+                                .on_hover_text(&item.url)
+                                .clicked()
+                            {
+                                action = Some(DrawerAction::NavigateActive(item.url.clone()));
+                            }
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if icon_button(ui, IconKind::Plus, true, false, None)
