@@ -8,15 +8,15 @@ pub const BG_PILL: Color32 = Color32::from_rgb(35, 35, 41);
 pub const BG_HOVER: Color32 = Color32::from_rgb(46, 46, 54);
 pub const BG_FIELD: Color32 = Color32::from_rgb(15, 15, 18);
 
-pub const BORDER_HAIRLINE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 16);
-pub const BORDER_STRONG: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 38);
+pub const BORDER_HAIRLINE: Color32 = Color32::from_rgb(40, 40, 48);
+pub const BORDER_STRONG: Color32 = Color32::from_rgb(60, 60, 72);
 
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(242, 242, 245);
 pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(161, 161, 174);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(113, 113, 126);
 
 pub const ACCENT: Color32 = Color32::from_rgb(235, 123, 84);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(52, 29, 22, 210);
+pub const ACCENT_SOFT: Color32 = Color32::from_rgb(56, 33, 25);
 pub const STATUS_SUCCESS: Color32 = Color32::from_rgb(74, 212, 146);
 pub const STATUS_WARNING: Color32 = Color32::from_rgb(235, 179, 71);
 pub const STATUS_DANGER: Color32 = Color32::from_rgb(239, 95, 95);

@@ -53,25 +53,21 @@ pub fn icon_button_sized(
     if ui.is_rect_visible(rect) {
         let bg = if !enabled {
             Color32::TRANSPARENT
-        } else if response.is_pointer_button_down_on() || selected {
+        } else if response.is_pointer_button_down_on() {
             theme::ACCENT_SOFT
+        } else if selected {
+            theme::BG_PILL
         } else if response.hovered() {
             theme::BG_HOVER
         } else {
             Color32::TRANSPARENT
         };
 
-        let border = if selected && enabled {
-            Stroke::new(1.0, theme::ACCENT)
-        } else {
-            Stroke::NONE
-        };
-
         ui.painter().rect(
             rect,
             CornerRadius::same(7),
             bg,
-            border,
+            Stroke::NONE,
             egui::StrokeKind::Inside,
         );
 

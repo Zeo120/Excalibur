@@ -7,13 +7,13 @@ colors:
   bg-pill: "#232329"
   bg-hover: "#2e2e36"
   bg-field: "#0f0f12"
-  border-hairline: "rgba(255, 255, 255, 0.06)"
-  border-strong: "rgba(255, 255, 255, 0.15)"
+  border-hairline: "#282830"
+  border-strong: "#3c3c48"
   text-primary: "#f2f2f5"
   text-secondary: "#a1a1ae"
   text-muted: "#71717e"
   accent: "#eb7b54"
-  accent-soft: "rgba(52, 29, 22, 0.82)"
+  accent-soft: "#382119"
   status-success: "#4ad492"
   status-warning: "#ebb347"
   status-danger: "#ef5f5f"
@@ -72,15 +72,15 @@ Defined in `crates/excalibur-app/src/theme.rs`:
   - `BG_HOVER` (`#2e2e36`): Borderless hover surface for tabs and icon buttons.
   - `BG_FIELD` (`#0f0f12`): Recessed text inputs and sleeping-tab backdrop.
 - **Borders**:
-  - `BORDER_HAIRLINE` (`Color32::from_rgba_premultiplied(255, 255, 255, 16)`): Subtle dividers, unfocused URL pill stroke, and `1px` viewport frame.
-  - `BORDER_STRONG` (`Color32::from_rgba_premultiplied(255, 255, 255, 38)`): Active tab stroke.
+  - `BORDER_HAIRLINE` (`#282830`): Subtle dividers, unfocused URL pill stroke, and `1px` viewport frame.
+  - `BORDER_STRONG` (`#3c3c48`): Active tab stroke.
 - **Text**:
   - `TEXT_PRIMARY` (`#f2f2f5`): Active tabs, headings, and URL text.
   - `TEXT_SECONDARY` (`#a1a1ae`): Inactive tabs, URL subtitles, and secondary labels.
   - `TEXT_MUTED` (`#71717e`): Disabled states and sleeping tabs.
 - **Accent & Semantic Status**:
   - `ACCENT` (`#eb7b54`): Focused URL pill border, loading indicator dot, active pin/monogram highlight, and primary action borders.
-  - `ACCENT_SOFT` (`Color32::from_rgba_premultiplied(52, 29, 22, 210)`): Active button fill and primary button fill.
+  - `ACCENT_SOFT` (`#382119`): Active press feedback and primary button fill.
   - `STATUS_SUCCESS` (`#4ad492`): HTTPS lock indicator, shield enabled state, low RAM status dot.
   - `STATUS_WARNING` (`#ebb347`): Bookmarked star, sleeping-tab moon indicator, elevated RAM dot.
   - `STATUS_DANGER` (`#ef5f5f`): High RAM dot and validation errors.

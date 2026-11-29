@@ -493,9 +493,15 @@ impl ExcaliburBrowserApp {
         } else {
             "Switch to compact top bar (Ctrl+\\ or Alt+S)"
         };
-        if icon_button(ui, IconKind::Sidebar, true, !self.compact_mode, None)
-            .on_hover_text(sidebar_tip)
-            .clicked()
+        if icon_button(
+            ui,
+            IconKind::Sidebar,
+            true,
+            false,
+            (!self.compact_mode).then_some(theme::TEXT_PRIMARY),
+        )
+        .on_hover_text(sidebar_tip)
+        .clicked()
         {
             self.compact_mode = !self.compact_mode;
             self.last_bounds = None;
@@ -561,101 +567,99 @@ impl ExcaliburBrowserApp {
         let text_width = (pill_width - 16.0 - 18.0 - trailing_width).max(60.0);
 
         pill_frame.show(ui, |ui| {
-            ui.set_width((pill_width - 16.0).max(110.0));
-            ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
+            let content_w = (pill_width - 16.0).max(110.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(content_w, 22.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
 
-                let (lock_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::hover());
-                let lock_color = if snap.current_url.starts_with("https://") {
-                    theme::STATUS_SUCCESS
-                } else {
-                    theme::TEXT_MUTED
-                };
-                paint_icon(ui.painter(), lock_rect, IconKind::Lock, lock_color);
-
-                let mut output = egui::TextEdit::singleline(&mut self.omnibox_text)
-                    .id(self.omnibox_id)
-                    .desired_width(text_width)
-                    .frame(egui::Frame::NONE)
-                    .hint_text("Search or enter URL (Ctrl+L)")
-                    .show(ui);
-
-                if self.focus_omnibox_next_frame || output.response.gained_focus() {
-                    output.response.request_focus();
-                    let char_len = self.omnibox_text.chars().count();
-                    output
-                        .state
-                        .cursor
-                        .set_char_range(Some(egui::text::CCursorRange::two(
-                            egui::text::CCursor::new(0),
-                            egui::text::CCursor::new(char_len),
-                        )));
-                    output.state.store(ui.ctx(), output.response.id);
-                    self.focus_omnibox_next_frame = false;
-                }
-
-                actions.omnibox_focused = output.response.has_focus();
-                if output.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    actions.submit_navigation = true;
-                }
-
-                let shield_tint = if self.config.ad_block_enabled {
-                    theme::STATUS_SUCCESS
-                } else {
-                    theme::TEXT_MUTED
-                };
-                if icon_button_sized(
-                    ui,
-                    IconKind::Shield,
-                    20.0,
-                    true,
-                    self.config.ad_block_enabled,
-                    Some(shield_tint),
-                )
-                .on_hover_text(format!(
-                    "Tracker blocker: {} ({} blocked on tab, {} total)",
-                    if self.config.ad_block_enabled {
-                        "ON"
+                    let (lock_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::hover());
+                    let lock_color = if snap.current_url.starts_with("https://") {
+                        theme::STATUS_SUCCESS
                     } else {
-                        "OFF"
-                    },
-                    snap.tab_blocked,
-                    self.tabs.total_blocked_count()
-                ))
-                .clicked()
-                {
-                    actions.toggle_blocker = true;
-                }
+                        theme::TEXT_MUTED
+                    };
+                    paint_icon(ui.painter(), lock_rect, IconKind::Lock, lock_color);
 
-                if snap.tab_blocked > 0 {
-                    ui.label(
-                        egui::RichText::new(format!("{}", snap.tab_blocked))
-                            .monospace()
-                            .size(10.5)
-                            .color(theme::STATUS_SUCCESS),
-                    );
-                }
+                    let mut output = egui::TextEdit::singleline(&mut self.omnibox_text)
+                        .id(self.omnibox_id)
+                        .desired_width(text_width)
+                        .frame(egui::Frame::NONE)
+                        .hint_text("Search or enter URL (Ctrl+L)")
+                        .show(ui);
 
-                let (star_icon, star_tint) = if snap.is_bookmarked {
-                    (IconKind::StarFilled, Some(theme::STATUS_WARNING))
-                } else {
-                    (IconKind::StarOutline, None)
-                };
-                if icon_button_sized(
-                    ui,
-                    star_icon,
-                    20.0,
-                    snap.active_id.is_some(),
-                    false,
-                    star_tint,
-                )
-                .on_hover_text("Bookmark (Ctrl+D)")
-                .clicked()
-                {
-                    actions.toggle_bookmark = true;
-                }
-            });
+                    if self.focus_omnibox_next_frame || output.response.gained_focus() {
+                        output.response.request_focus();
+                        let char_len = self.omnibox_text.chars().count();
+                        output
+                            .state
+                            .cursor
+                            .set_char_range(Some(egui::text::CCursorRange::two(
+                                egui::text::CCursor::new(0),
+                                egui::text::CCursor::new(char_len),
+                            )));
+                        output.state.store(ui.ctx(), output.response.id);
+                        self.focus_omnibox_next_frame = false;
+                    }
+
+                    actions.omnibox_focused = output.response.has_focus();
+                    if output.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                    {
+                        actions.submit_navigation = true;
+                    }
+
+                    let shield_tint = if self.config.ad_block_enabled {
+                        theme::STATUS_SUCCESS
+                    } else {
+                        theme::TEXT_MUTED
+                    };
+                    if icon_button_sized(ui, IconKind::Shield, 20.0, true, false, Some(shield_tint))
+                        .on_hover_text(format!(
+                            "Tracker blocker: {} ({} blocked on tab, {} total)",
+                            if self.config.ad_block_enabled {
+                                "ON"
+                            } else {
+                                "OFF"
+                            },
+                            snap.tab_blocked,
+                            self.tabs.total_blocked_count()
+                        ))
+                        .clicked()
+                    {
+                        actions.toggle_blocker = true;
+                    }
+
+                    if snap.tab_blocked > 0 {
+                        ui.label(
+                            egui::RichText::new(format!("{}", snap.tab_blocked))
+                                .monospace()
+                                .size(10.5)
+                                .color(theme::STATUS_SUCCESS),
+                        );
+                    }
+
+                    let (star_icon, star_tint) = if snap.is_bookmarked {
+                        (IconKind::StarFilled, Some(theme::STATUS_WARNING))
+                    } else {
+                        (IconKind::StarOutline, None)
+                    };
+                    if icon_button_sized(
+                        ui,
+                        star_icon,
+                        20.0,
+                        snap.active_id.is_some(),
+                        false,
+                        star_tint,
+                    )
+                    .on_hover_text("Bookmark (Ctrl+D)")
+                    .clicked()
+                    {
+                        actions.toggle_bookmark = true;
+                    }
+                },
+            );
         });
     }
 
@@ -765,6 +769,7 @@ impl ExcaliburBrowserApp {
 
         egui::Panel::left("excalibur_sidebar")
             .exact_size(240.0)
+            .show_separator_line(false)
             .frame(sidebar_frame)
             .show(ui, |ui| {
                 let inner_w = ui.available_width();
@@ -814,7 +819,7 @@ impl ExcaliburBrowserApp {
                 }
 
                 // Vertical tab list
-                let footer_reserve = 36.0;
+                let footer_reserve = 46.0;
                 let list_height = (ui.available_height() - footer_reserve).max(80.0);
                 let unpinned_tabs: Vec<TabInfo> = self
                     .tabs
@@ -827,6 +832,8 @@ impl ExcaliburBrowserApp {
                 ui.allocate_ui(egui::vec2(inner_w, list_height), |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt("zen_vertical_tabs")
+                        .max_height(list_height)
+                        .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 3.0;
                             for tab in &unpinned_tabs {
@@ -867,6 +874,7 @@ impl ExcaliburBrowserApp {
 
         egui::Panel::top("excalibur_compact_bar")
             .exact_size(42.0)
+            .show_separator_line(false)
             .frame(top_frame)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
