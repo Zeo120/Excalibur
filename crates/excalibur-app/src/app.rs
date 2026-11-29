@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     rc::Rc,
-    sync::Arc,
+    sync::{mpsc, Arc},
     time::{Duration, Instant},
 };
 
@@ -65,8 +65,14 @@ pub struct ExcaliburBrowserApp {
     compact_mode: bool,
     last_bounds: Option<(i32, i32, i32, i32)>,
     last_window_title: String,
+    cached_bookmark_url: String,
+    cached_is_bookmarked: bool,
+    bookmark_cache_dirty: bool,
     memory: MemorySnapshot,
+    memory_trigger_tx: mpsc::Sender<()>,
+    memory_result_rx: mpsc::Receiver<MemorySnapshot>,
     last_housekeeping: Instant,
+    last_memory_poll: Instant,
 }
 
 impl ExcaliburBrowserApp {
@@ -82,7 +88,7 @@ impl ExcaliburBrowserApp {
             if delay_ms <= 0 {
                 ctx.request_repaint();
             } else {
-                let capped = u64::try_from(delay_ms).unwrap_or(16).min(33);
+                let capped = u64::try_from(delay_ms).unwrap_or(16).min(250);
                 ctx.request_repaint_after(Duration::from_millis(capped));
             }
         }));
@@ -93,7 +99,24 @@ impl ExcaliburBrowserApp {
         tabs.open_tab(initial_url.clone());
         let drawer = DrawerState::new(&config);
         let memory = sample_process_tree_memory();
+        let (memory_trigger_tx, memory_trigger_rx) = mpsc::channel::<()>();
+        let (memory_result_tx, memory_result_rx) = mpsc::channel::<MemorySnapshot>();
+        let bg_ctx = cc.egui_ctx.clone();
+        std::thread::Builder::new()
+            .name("excalibur-mem-sampler".to_owned())
+            .spawn(move || {
+                while memory_trigger_rx.recv().is_ok() {
+                    while memory_trigger_rx.try_recv().is_ok() {}
+                    let snap = sample_process_tree_memory();
+                    if memory_result_tx.send(snap).is_err() {
+                        break;
+                    }
+                    bg_ctx.request_repaint();
+                }
+            })
+            .ok();
 
+        let now = Instant::now();
         Self {
             config,
             storage,
@@ -108,8 +131,14 @@ impl ExcaliburBrowserApp {
             compact_mode: false,
             last_bounds: None,
             last_window_title: "Excalibur".to_owned(),
+            cached_bookmark_url: String::new(),
+            cached_is_bookmarked: false,
+            bookmark_cache_dirty: true,
             memory,
-            last_housekeeping: Instant::now(),
+            memory_trigger_tx,
+            memory_result_rx,
+            last_housekeeping: now,
+            last_memory_poll: now,
         }
     }
 
@@ -165,7 +194,8 @@ impl ExcaliburBrowserApp {
         for id in self.tabs.idle_sleepable_ids() {
             self.sleep_tab(id);
         }
-        self.memory = sample_process_tree_memory();
+        let _ = self.memory_trigger_tx.send(());
+        self.last_memory_poll = Instant::now();
     }
 
     fn wake_tab(&mut self, tab_id: u64) {
@@ -222,11 +252,17 @@ impl ExcaliburBrowserApp {
     }
 
     fn run_housekeeping(&mut self) {
+        while let Ok(snap) = self.memory_result_rx.try_recv() {
+            self.memory = snap;
+        }
+        if self.last_memory_poll.elapsed() >= Duration::from_secs(5) {
+            self.last_memory_poll = Instant::now();
+            let _ = self.memory_trigger_tx.send(());
+        }
         if self.last_housekeeping.elapsed() < Duration::from_secs(2) {
             return;
         }
         self.last_housekeeping = Instant::now();
-        self.memory = sample_process_tree_memory();
 
         let timeout = Duration::from_secs(self.config.tab_sleep_timeout_secs);
         for id in self.tabs.tabs_eligible_to_sleep(timeout) {
@@ -391,6 +427,7 @@ impl ExcaliburBrowserApp {
         } else {
             let _ = self.storage.add_bookmark(&url, &title);
         }
+        self.bookmark_cache_dirty = true;
         if self.drawer.active == Some(ActiveDrawer::Bookmarks) {
             self.drawer.refresh(&self.storage, &self.config);
         }
@@ -890,17 +927,11 @@ impl ExcaliburBrowserApp {
                 ui.add_space(6.0);
 
                 // Pinned tabs compact tiles (if any)
-                let pinned_tabs: Vec<TabInfo> = self
-                    .tabs
-                    .tabs()
-                    .iter()
-                    .filter(|t| t.pinned)
-                    .cloned()
-                    .collect();
-                if !pinned_tabs.is_empty() {
+                let has_pinned = self.tabs.tabs().iter().any(|t| t.pinned);
+                if has_pinned {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
-                        for tab in &pinned_tabs {
+                        for tab in self.tabs.tabs().iter().filter(|t| t.pinned) {
                             let is_active = Some(tab.id) == snap.active_id;
                             let favicon = self.favicons.get(&tab.id);
                             render_pinned_tile(ui, tab, favicon, is_active, &mut tab_actions);
@@ -914,13 +945,6 @@ impl ExcaliburBrowserApp {
                 // Vertical tab list
                 let footer_reserve = 46.0;
                 let list_height = (ui.available_height() - footer_reserve).max(80.0);
-                let unpinned_tabs: Vec<TabInfo> = self
-                    .tabs
-                    .tabs()
-                    .iter()
-                    .filter(|t| !t.pinned)
-                    .cloned()
-                    .collect();
 
                 ui.allocate_ui(egui::vec2(inner_w, list_height), |ui| {
                     egui::ScrollArea::vertical()
@@ -929,7 +953,7 @@ impl ExcaliburBrowserApp {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 3.0;
-                            for tab in &unpinned_tabs {
+                            for tab in self.tabs.tabs().iter().filter(|t| !t.pinned) {
                                 let is_active = Some(tab.id) == snap.active_id;
                                 let favicon = self.favicons.get(&tab.id);
                                 render_vertical_tab_row(
@@ -991,7 +1015,6 @@ impl ExcaliburBrowserApp {
 
                     let right_reserve = 200.0;
                     let tabs_width = (ui.available_width() - right_reserve).max(100.0);
-                    let all_tabs = self.tabs.tabs().to_vec();
 
                     ui.allocate_ui(egui::vec2(tabs_width, 28.0), |ui| {
                         egui::ScrollArea::horizontal()
@@ -999,7 +1022,7 @@ impl ExcaliburBrowserApp {
                             .show(ui, |ui| {
                                 ui.horizontal_centered(|ui| {
                                     ui.spacing_mut().item_spacing.x = 4.0;
-                                    for tab in &all_tabs {
+                                    for tab in self.tabs.tabs() {
                                         let is_active = Some(tab.id) == snap.active_id;
                                         let favicon = self.favicons.get(&tab.id);
                                         render_compact_tab_pill(
@@ -1032,7 +1055,9 @@ impl eframe::App for ExcaliburBrowserApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.runtime.pump_work();
         self.run_housekeeping();
-        ctx.request_repaint_after(Duration::from_millis(33));
+        // CEF's on_schedule_message_pump_work triggers immediate repaints when active;
+        // 500ms keeps idle housekeeping/sleep checks alive without burning 30Hz wakeups.
+        ctx.request_repaint_after(Duration::from_millis(500));
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -1065,8 +1090,13 @@ impl eframe::App for ExcaliburBrowserApp {
                 })
                 .unwrap_or((None, false, false, false, false, String::new(), 0));
 
-        let is_bookmarked =
-            !current_url.is_empty() && self.storage.is_bookmarked(&current_url).unwrap_or(false);
+        if self.bookmark_cache_dirty || current_url != self.cached_bookmark_url {
+            self.cached_bookmark_url = current_url.clone();
+            self.cached_is_bookmarked = !current_url.is_empty()
+                && self.storage.is_bookmarked(&current_url).unwrap_or(false);
+            self.bookmark_cache_dirty = false;
+        }
+        let is_bookmarked = self.cached_is_bookmarked;
         let snap = ActiveUiSnapshot {
             active_id,
             can_back,
@@ -1117,6 +1147,10 @@ impl eframe::App for ExcaliburBrowserApp {
                     }
                 }
             }
+        }
+        if self.drawer.bookmarks_dirty {
+            self.bookmark_cache_dirty = true;
+            self.drawer.bookmarks_dirty = false;
         }
 
         let inset_margin = if self.compact_mode {

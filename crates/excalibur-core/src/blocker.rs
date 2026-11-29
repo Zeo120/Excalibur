@@ -101,12 +101,24 @@ impl DomainBlocker {
         if !self.is_enabled() {
             return None;
         }
-        let host = extract_host(url)?;
-        if self.matches_host(&host) {
-            Some(host)
-        } else {
-            None
+        let raw_host = extract_host_slice(url)?;
+        if raw_host.bytes().all(|b| !b.is_ascii_uppercase()) {
+            return self.matches_host(raw_host).then(|| raw_host.to_owned());
         }
+
+        // Fast stack path avoids heap allocation on allowed mixed-case hosts.
+        if raw_host.len() <= 256 {
+            let mut buf = [0u8; 256];
+            for (dst, src) in buf.iter_mut().zip(raw_host.as_bytes()) {
+                *dst = src.to_ascii_lowercase();
+            }
+            if let Ok(lower) = std::str::from_utf8(&buf[..raw_host.len()]) {
+                return self.matches_host(lower).then(|| lower.to_owned());
+            }
+        }
+
+        let lower = raw_host.to_ascii_lowercase();
+        self.matches_host(&lower).then_some(lower)
     }
 
     fn matches_host(&self, host: &str) -> bool {
@@ -124,7 +136,7 @@ impl DomainBlocker {
     }
 }
 
-fn extract_host(url: &str) -> Option<String> {
+fn extract_host_slice(url: &str) -> Option<&str> {
     let (_, after_scheme) = url.split_once("://")?;
     let authority = after_scheme.split(['/', '?', '#']).next()?;
     let host_port = authority.rsplit('@').next().unwrap_or(authority);
@@ -137,11 +149,11 @@ fn extract_host(url: &str) -> Option<String> {
     } else {
         host_port.split(':').next().unwrap_or("")
     };
-    let normalized = host.trim_end_matches('.').to_ascii_lowercase();
-    if normalized.is_empty() {
+    let trimmed = host.trim_end_matches('.');
+    if trimmed.is_empty() {
         None
     } else {
-        Some(normalized)
+        Some(trimmed)
     }
 }
 
@@ -163,6 +175,10 @@ mod tests {
         assert_eq!(
             blocker.should_block_url("https://notdoubleclick.net/app.js"),
             None
+        );
+        assert_eq!(
+            blocker.should_block_url("https://PIXEL.ADS.DOUBLECLICK.NET/img.gif"),
+            Some("pixel.ads.doubleclick.net".to_owned())
         );
         assert_eq!(blocker.should_block_url("https://example.com/"), None);
     }

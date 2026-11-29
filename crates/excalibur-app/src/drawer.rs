@@ -29,6 +29,7 @@ pub struct DrawerState {
     pub draft_sleep_secs: String,
     pub draft_ad_block: bool,
     pub status_message: Option<(bool, String)>,
+    pub bookmarks_dirty: bool,
 }
 
 impl DrawerState {
@@ -44,6 +45,7 @@ impl DrawerState {
             draft_sleep_secs: config.tab_sleep_timeout_secs.to_string(),
             draft_ad_block: config.ad_block_enabled,
             status_message: None,
+            bookmarks_dirty: false,
         }
     }
 
@@ -201,6 +203,7 @@ impl DrawerState {
         if let Some(url) = deleted_url {
             let _ = storage.remove_bookmark_by_url(&url);
             self.bookmarks = storage.list_bookmarks().unwrap_or_default();
+            self.bookmarks_dirty = true;
         }
         action
     }
