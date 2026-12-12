@@ -80,6 +80,9 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
         ..Default::default()
     };
 
+    #[cfg(target_os = "linux")]
+    crate::native::install_x_error_handlers();
+
     let init_ok = initialize(
         Some(args.as_main_args()),
         Some(&settings),

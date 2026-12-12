@@ -1,6 +1,9 @@
+#[cfg(target_os = "windows")]
 use std::sync::Arc;
 
-use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke};
+use egui::{Color32, CornerRadius, Stroke};
+#[cfg(target_os = "windows")]
+use egui::{FontData, FontDefinitions, FontFamily};
 
 pub const BG_SHELL: Color32 = Color32::from_rgb(20, 20, 23);
 pub const BG_SURFACE: Color32 = Color32::from_rgb(28, 28, 33);

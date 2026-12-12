@@ -6,6 +6,14 @@ use cef::{rc::Rc, *};
 
 use super::{BrowserShortcut, CefEvent, ClientContext};
 
+/// The native event CEF passes alongside each key event (unused; only its type differs by OS).
+#[cfg(target_os = "windows")]
+type OsEvent = sys::MSG;
+#[cfg(target_os = "linux")]
+type OsEvent = sys::XEvent;
+#[cfg(target_os = "macos")]
+type OsEvent = ::std::os::raw::c_void;
+
 wrap_keyboard_handler! {
     pub struct ExcaliburKeyboardHandler {
         ctx: Arc<ClientContext>,
@@ -16,7 +24,7 @@ wrap_keyboard_handler! {
             &self,
             _browser: Option<&mut Browser>,
             event: Option<&KeyEvent>,
-            _os_event: Option<&mut sys::MSG>,
+            _os_event: Option<&mut OsEvent>,
             is_keyboard_shortcut: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
             let Some(event) = event else {
@@ -26,10 +34,14 @@ wrap_keyboard_handler! {
                 return 0;
             }
 
-            let ctrl_flag = sys::cef_event_flags_t::CEF_EVENTFLAG_CONTROL_DOWN.0 as u32;
-            let cmd_flag = sys::cef_event_flags_t::CEF_EVENTFLAG_COMMAND_DOWN.0 as u32;
-            let shift_flag = sys::cef_event_flags_t::CEF_EVENTFLAG_SHIFT_DOWN.0 as u32;
-            let alt_flag = sys::cef_event_flags_t::CEF_EVENTFLAG_ALT_DOWN.0 as u32;
+            // The flag type is i32 on Windows and u32 on Linux, so the cast is needed on one of them.
+            #[allow(clippy::unnecessary_cast)]
+            let (ctrl_flag, cmd_flag, shift_flag, alt_flag) = (
+                sys::cef_event_flags_t::CEF_EVENTFLAG_CONTROL_DOWN.0 as u32,
+                sys::cef_event_flags_t::CEF_EVENTFLAG_COMMAND_DOWN.0 as u32,
+                sys::cef_event_flags_t::CEF_EVENTFLAG_SHIFT_DOWN.0 as u32,
+                sys::cef_event_flags_t::CEF_EVENTFLAG_ALT_DOWN.0 as u32,
+            );
 
             let cmd = (event.modifiers & (ctrl_flag | cmd_flag)) != 0
                 && (event.modifiers & alt_flag) == 0;

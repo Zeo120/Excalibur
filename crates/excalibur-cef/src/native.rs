@@ -1,4 +1,4 @@
-//! Platform window helpers for embedding CEF child views (real on Windows, no-ops elsewhere).
+//! Platform window helpers for embedding CEF child views (Win32 on Windows, Xlib on Linux, no-ops elsewhere).
 
 use cef::{sys, ImplBrowserHost};
 use raw_window_handle::RawWindowHandle;
@@ -70,13 +70,142 @@ pub(crate) fn focus_native_parent(handle: RawWindowHandle) {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+mod x11 {
+    //! One shared Xlib connection, opened lazily, used to move, show and focus CEF's child windows.
+    use std::sync::OnceLock;
+    use x11_dl::xlib::{Display, Xlib};
+
+    pub(super) struct Conn {
+        pub xlib: Xlib,
+        pub display: *mut Display,
+    }
+
+    // The connection is only touched from the UI thread; Xlib itself is never initialized
+    // for threads, so the pointer is never used concurrently.
+    unsafe impl Send for Conn {}
+    unsafe impl Sync for Conn {}
+
+    pub(super) fn conn() -> Option<&'static Conn> {
+        static CONN: OnceLock<Option<Conn>> = OnceLock::new();
+        CONN.get_or_init(|| {
+            let xlib = Xlib::open().ok()?;
+            let display = unsafe { (xlib.XOpenDisplay)(std::ptr::null()) };
+            (!display.is_null()).then_some(Conn { xlib, display })
+        })
+        .as_ref()
+    }
+}
+
+/// Destroys CEF's child X window for one tab. Used by `do_close` so closing a tab never
+/// closes the whole browser window.
+#[cfg(target_os = "linux")]
+pub(crate) fn destroy_native_child(host: &cef::BrowserHost) {
+    let window = host.window_handle();
+    let Some(c) = x11::conn() else { return };
+    if window == 0 {
+        return;
+    }
+    unsafe {
+        (c.xlib.XDestroyWindow)(c.display, window);
+        (c.xlib.XFlush)(c.display);
+    }
+}
+
+/// Replaces Xlib's default error handlers, which exit the process. A tab closing while
+/// Chromium still references its window produces `BadWindow`; that must be logged, not fatal.
+#[cfg(target_os = "linux")]
+pub(crate) fn install_x_error_handlers() {
+    use x11_dl::xlib::{Display, XErrorEvent, Xlib};
+
+    unsafe extern "C" fn on_error(_d: *mut Display, e: *mut XErrorEvent) -> std::os::raw::c_int {
+        if let Some(e) = unsafe { e.as_ref() } {
+            eprintln!(
+                "excalibur: X error code={} request={}.{} resource={:#x} (ignored)",
+                e.error_code, e.request_code, e.minor_code, e.resourceid
+            );
+        }
+        0
+    }
+    unsafe extern "C" fn on_io_error(_d: *mut Display) -> std::os::raw::c_int {
+        eprintln!("excalibur: X server connection lost");
+        0
+    }
+
+    let Ok(xlib) = Xlib::open() else { return };
+    unsafe {
+        (xlib.XSetErrorHandler)(Some(on_error));
+        (xlib.XSetIOErrorHandler)(Some(on_io_error));
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn resize_native_child(
+    host: &cef::BrowserHost,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) {
+    let window = host.window_handle();
+    let Some(c) = x11::conn() else { return };
+    if window == 0 {
+        return;
+    }
+    unsafe {
+        (c.xlib.XMoveResizeWindow)(
+            c.display,
+            window,
+            x,
+            y,
+            width.max(1) as u32,
+            height.max(1) as u32,
+        );
+        (c.xlib.XFlush)(c.display);
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn set_native_child_visible(host: &cef::BrowserHost, visible: bool) {
+    let window = host.window_handle();
+    let Some(c) = x11::conn() else { return };
+    if window == 0 {
+        return;
+    }
+    unsafe {
+        if visible {
+            (c.xlib.XMapWindow)(c.display, window);
+        } else {
+            (c.xlib.XUnmapWindow)(c.display, window);
+        }
+        (c.xlib.XFlush)(c.display);
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn focus_native_parent(handle: RawWindowHandle) {
+    let RawWindowHandle::Xlib(xlib_handle) = handle else {
+        return;
+    };
+    let Some(c) = x11::conn() else { return };
+    unsafe {
+        (c.xlib.XSetInputFocus)(
+            c.display,
+            xlib_handle.window,
+            x11_dl::xlib::RevertToParent,
+            x11_dl::xlib::CurrentTime,
+        );
+        (c.xlib.XFlush)(c.display);
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub(crate) fn focus_native_parent(_handle: RawWindowHandle) {}
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub(crate) fn set_native_child_visible(_host: &cef::BrowserHost, _visible: bool) {}
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub(crate) fn resize_native_child(
     _host: &cef::BrowserHost,
     _x: i32,
