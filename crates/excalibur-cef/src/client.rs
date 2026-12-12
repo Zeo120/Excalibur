@@ -257,7 +257,7 @@ wrap_life_span_handler! {
             target_url: Option<&CefString>,
             _target_frame_name: Option<&CefString>,
             _target_disposition: WindowOpenDisposition,
-            _user_gesture: ::std::os::raw::c_int,
+            user_gesture: ::std::os::raw::c_int,
             _popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
@@ -265,9 +265,13 @@ wrap_life_span_handler! {
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
-            if let Some(url) = target_url.map(CefString::to_string) {
-                if !url.is_empty() {
-                    let _ = self.ctx.event_tx.send(CefEvent::OpenPopup { url });
+            // Only honor popups caused by a real user action, and only for web URLs, so
+            // pages cannot spam tabs or reach file:// / chrome:// / devtools:// via window.open.
+            if user_gesture != 0 {
+                if let Some(url) = target_url.map(CefString::to_string) {
+                    if is_allowed_popup_url(&url) {
+                        let _ = self.ctx.event_tx.send(CefEvent::OpenPopup { url });
+                    }
                 }
             }
             // Cancel Chromium's standalone popup window so Excalibur opens it as a managed tab.
@@ -537,6 +541,11 @@ fn read_cef_string_list(list: &mut CefStringList) -> Vec<String> {
     out
 }
 
+fn is_allowed_popup_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://") || lower == "about:blank"
+}
+
 fn url_host(url: &str) -> String {
     url.split("://")
         .nth(1)
@@ -545,4 +554,19 @@ fn url_host(url: &str) -> String {
         .next()
         .unwrap_or("")
         .to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_allowed_popup_url;
+
+    #[test]
+    fn popup_urls_are_limited_to_web_schemes() {
+        assert!(is_allowed_popup_url("https://example.com"));
+        assert!(is_allowed_popup_url("HTTP://example.com"));
+        assert!(is_allowed_popup_url("about:blank"));
+        assert!(!is_allowed_popup_url("file:///etc/passwd"));
+        assert!(!is_allowed_popup_url("chrome://settings"));
+        assert!(!is_allowed_popup_url("javascript:alert(1)"));
+    }
 }
