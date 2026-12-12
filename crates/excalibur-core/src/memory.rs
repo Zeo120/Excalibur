@@ -1,3 +1,5 @@
+//! Samples RAM use of the browser process and its Chromium children.
+
 /// Live working-set / RSS memory breakdown for the Excalibur process tree.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct MemorySnapshot {

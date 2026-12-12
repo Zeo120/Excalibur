@@ -1,3 +1,5 @@
+//! `BrowserConfig`: user-tunable settings and their defaults.
+
 /// Runtime and memory-budget configuration for Excalibur.
 #[derive(Debug, Clone)]
 pub struct BrowserConfig {
