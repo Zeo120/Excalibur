@@ -5,6 +5,10 @@ use rusqlite::params;
 use super::Storage;
 use crate::BrowserConfig;
 
+/// Default `home_url` before it became DuckDuckGo. Every settings save stores all keys, so
+/// older profiles can hold it without the user having chosen it.
+const OLD_DEFAULT_HOME_URL: &str = "https://example.com";
+
 impl Storage {
     /// Loads persisted settings overlaid on `defaults`.
     pub fn load_settings(&self, defaults: &BrowserConfig) -> Result<BrowserConfig, String> {
@@ -22,7 +26,9 @@ impl Storage {
         for item in rows {
             let (key, value) = item.map_err(|e| format!("Failed to read setting row: {e}"))?;
             match key.as_str() {
-                "home_url" if !value.trim().is_empty() => cfg.home_url = value,
+                "home_url" if !value.trim().is_empty() && value != OLD_DEFAULT_HOME_URL => {
+                    cfg.home_url = value;
+                }
                 "search_template" if value.contains("{query}") => cfg.search_template = value,
                 "renderer_process_limit" => {
                     if let Ok(limit) = value.parse::<u32>() {
@@ -103,5 +109,20 @@ mod tests {
         assert_eq!(loaded.renderer_process_limit, 6);
         assert_eq!(loaded.tab_sleep_timeout_secs, 300);
         assert!(!loaded.ad_block_enabled);
+    }
+
+    #[test]
+    fn saved_old_default_home_url_uses_new_default() {
+        let store = Storage::open_in_memory().expect("in-memory db");
+        let cfg = BrowserConfig {
+            home_url: "https://example.com".to_owned(),
+            ..Default::default()
+        };
+        store.save_settings(&cfg).expect("save settings");
+
+        let loaded = store
+            .load_settings(&BrowserConfig::default())
+            .expect("load settings");
+        assert_eq!(loaded.home_url, "https://duckduckgo.com/");
     }
 }

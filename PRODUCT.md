@@ -24,6 +24,7 @@ Strict low-RAM Chromium: native Rust UI chrome (no secondary JS/Electron runtime
 - **Primary workflows**:
   - Multi-tab browsing (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, pin/unpin, middle-click close).
   - Omnibox URL entry and search normalization (`Ctrl+L`, default DuckDuckGo search template).
+  - New tabs open the home URL (default `https://duckduckgo.com/`, changeable in Settings).
   - Manual or automatic idle tab sleeping (`Sleep Idle`, tab context menu `Sleep Tab` / `Wake Tab`, inline restore card for sleeping tabs).
   - Built-in pre-network ad/tracker shield toggle (`DomainBlocker`) with live blocked-request counter.
   - Persistent SQLite bookmarks, browsing history, and settings (`Storage`).
@@ -50,7 +51,7 @@ Strict low-RAM Chromium: native Rust UI chrome (no secondary JS/Electron runtime
 ## Evidence on Hand
 
 - `README.md`: Documents the pivot from custom engine research to low-memory Rust + Chromium architecture.
-- `crates/excalibur-core`: 12 passing unit tests covering URL normalization, tab open/pin/sleep/wake lifecycle, `DomainBlocker`, SQLite storage CRUD/settings, and OS process-tree memory sampling.
+- `crates/excalibur-core`: 13 passing unit tests covering URL normalization, tab open/pin/sleep/wake lifecycle, `DomainBlocker`, SQLite storage CRUD/settings, and OS process-tree memory sampling.
 - Live release benchmark (`D:\dev\excalibur-t\release\excalibur.exe https://example.com`): `8.66` MB binary, 7 processes, `172.82` MB total private memory (`455.36` MB total working set).
 - Absence to preserve: No external user testimonials, telemetry dashboards, or cloud sync services exist; do not invent or add them.
 
