@@ -353,27 +353,7 @@ wrap_keyboard_handler! {
                 && (event.modifiers & (ctrl_flag | cmd_flag)) == 0;
             let shift = (event.modifiers & shift_flag) != 0;
 
-            let shortcut = if event.windows_key_code == 0x74 {
-                Some(BrowserShortcut::Reload)
-            } else if alt && !shift && event.windows_key_code == 0x53 {
-                Some(BrowserShortcut::ToggleSidebar)
-            } else if cmd {
-                match event.windows_key_code {
-                    0x54 if !shift => Some(BrowserShortcut::NewTab),
-                    0x57 if !shift => Some(BrowserShortcut::CloseTab),
-                    0x4C if !shift => Some(BrowserShortcut::FocusOmnibox),
-                    0xDC if !shift => Some(BrowserShortcut::ToggleSidebar),
-                    0x44 if !shift => Some(BrowserShortcut::ToggleBookmark),
-                    0x42 if !shift => Some(BrowserShortcut::ToggleBookmarksDrawer),
-                    0x48 if !shift => Some(BrowserShortcut::ToggleHistoryDrawer),
-                    0x52 => Some(BrowserShortcut::Reload),
-                    0x09 if shift => Some(BrowserShortcut::PrevTab),
-                    0x09 => Some(BrowserShortcut::NextTab),
-                    _ => None,
-                }
-            } else {
-                None
-            };
+            let shortcut = shortcut_for_key(event.windows_key_code, cmd, alt, shift);
 
             if let Some(shortcut) = shortcut {
                 if let Some(flag) = is_keyboard_shortcut {
@@ -541,6 +521,47 @@ fn read_cef_string_list(list: &mut CefStringList) -> Vec<String> {
     out
 }
 
+// Windows virtual-key codes used by browser shortcuts.
+const VK_TAB: i32 = 0x09;
+const VK_B: i32 = 0x42;
+const VK_D: i32 = 0x44;
+const VK_H: i32 = 0x48;
+const VK_L: i32 = 0x4C;
+const VK_R: i32 = 0x52;
+const VK_S: i32 = 0x53;
+const VK_T: i32 = 0x54;
+const VK_W: i32 = 0x57;
+const VK_F5: i32 = 0x74;
+const VK_OEM_5_BACKSLASH: i32 = 0xDC;
+
+/// Maps a key press and its modifier state to a browser-level shortcut, if any.
+///
+/// `cmd` is Ctrl (or Command on macOS) without Alt; `alt` is Alt without Ctrl/Command.
+fn shortcut_for_key(key_code: i32, cmd: bool, alt: bool, shift: bool) -> Option<BrowserShortcut> {
+    if key_code == VK_F5 {
+        return Some(BrowserShortcut::Reload);
+    }
+    if alt && !shift && key_code == VK_S {
+        return Some(BrowserShortcut::ToggleSidebar);
+    }
+    if !cmd {
+        return None;
+    }
+    match (key_code, shift) {
+        (VK_T, false) => Some(BrowserShortcut::NewTab),
+        (VK_W, false) => Some(BrowserShortcut::CloseTab),
+        (VK_L, false) => Some(BrowserShortcut::FocusOmnibox),
+        (VK_OEM_5_BACKSLASH, false) => Some(BrowserShortcut::ToggleSidebar),
+        (VK_D, false) => Some(BrowserShortcut::ToggleBookmark),
+        (VK_B, false) => Some(BrowserShortcut::ToggleBookmarksDrawer),
+        (VK_H, false) => Some(BrowserShortcut::ToggleHistoryDrawer),
+        (VK_R, _) => Some(BrowserShortcut::Reload),
+        (VK_TAB, true) => Some(BrowserShortcut::PrevTab),
+        (VK_TAB, false) => Some(BrowserShortcut::NextTab),
+        _ => None,
+    }
+}
+
 fn is_allowed_popup_url(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
     lower.starts_with("http://") || lower.starts_with("https://") || lower == "about:blank"
@@ -558,7 +579,28 @@ fn url_host(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::is_allowed_popup_url;
+    use super::*;
+
+    #[test]
+    fn maps_keys_to_shortcuts() {
+        assert_eq!(
+            shortcut_for_key(VK_F5, false, false, false),
+            Some(BrowserShortcut::Reload)
+        );
+        assert_eq!(
+            shortcut_for_key(VK_T, true, false, false),
+            Some(BrowserShortcut::NewTab)
+        );
+        assert_eq!(shortcut_for_key(VK_T, false, false, false), None);
+        assert_eq!(
+            shortcut_for_key(VK_TAB, true, false, true),
+            Some(BrowserShortcut::PrevTab)
+        );
+        assert_eq!(
+            shortcut_for_key(VK_S, false, true, false),
+            Some(BrowserShortcut::ToggleSidebar)
+        );
+    }
 
     #[test]
     fn popup_urls_are_limited_to_web_schemes() {
