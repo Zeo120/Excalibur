@@ -96,14 +96,17 @@ impl ExcaliburBrowserApp {
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
 
-                    let (lock_rect, _) =
+                    let (lock_rect, lock_resp) =
                         ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::hover());
-                    let lock_color = if snap.current_url.starts_with("https://") {
-                        theme::STATUS_SUCCESS
+                    let (lock_color, lock_tip) = if snap.current_url.starts_with("https://") {
+                        (theme::STATUS_SUCCESS, "Secure connection (HTTPS)")
+                    } else if snap.current_url.starts_with("http://") {
+                        (theme::STATUS_WARNING, "Not secure: this page uses HTTP")
                     } else {
-                        theme::TEXT_MUTED
+                        (theme::TEXT_MUTED, "Browser page")
                     };
                     paint_icon(ui.painter(), lock_rect, IconKind::Lock, lock_color);
+                    lock_resp.on_hover_text(lock_tip);
 
                     let mut output = egui::TextEdit::singleline(&mut self.omnibox_text)
                         .id(self.omnibox_id)

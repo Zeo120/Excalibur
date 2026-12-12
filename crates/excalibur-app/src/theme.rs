@@ -13,7 +13,7 @@ pub const BORDER_STRONG: Color32 = Color32::from_rgb(60, 60, 72);
 
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(242, 242, 245);
 pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(161, 161, 174);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(113, 113, 126);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(138, 138, 152);
 
 pub const ACCENT: Color32 = Color32::from_rgb(235, 123, 84);
 pub const ACCENT_SOFT: Color32 = Color32::from_rgb(56, 33, 25);
