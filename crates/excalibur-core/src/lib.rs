@@ -4,6 +4,7 @@
 pub mod blocker;
 pub mod config;
 pub mod memory;
+mod platform;
 pub mod storage;
 pub mod tab;
 pub mod url;

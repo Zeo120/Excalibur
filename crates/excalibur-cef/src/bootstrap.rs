@@ -10,9 +10,6 @@ use excalibur_core::{BrowserConfig, DomainBlocker};
 use crate::app::{ExcaliburApp, SharedAppState};
 use crate::runtime::CefRuntime;
 
-#[cfg(target_os = "macos")]
-pub type CefLibraryGuard = cef::library_loader::LibraryLoader;
-#[cfg(not(target_os = "macos"))]
 pub struct CefLibraryGuard;
 
 /// Result of early process startup.
@@ -25,16 +22,6 @@ pub enum StartupOutcome {
 
 /// Initializes the CEF API, handles helper sub-processes, or boots the main browser process.
 pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
-    #[cfg(target_os = "macos")]
-    let library_guard = {
-        let exe = std::env::current_exe().map_err(|e| format!("current_exe failed: {e}"))?;
-        let loader = cef::library_loader::LibraryLoader::new(&exe, false);
-        if !loader.load() {
-            return Err("Failed to load Chromium Embedded Framework library".to_owned());
-        }
-        loader
-    };
-    #[cfg(not(target_os = "macos"))]
     let library_guard = CefLibraryGuard;
 
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
@@ -80,8 +67,7 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
         ..Default::default()
     };
 
-    #[cfg(target_os = "linux")]
-    crate::native::install_x_error_handlers();
+    crate::platform::before_initialize();
 
     let init_ok = initialize(
         Some(args.as_main_args()),
@@ -92,8 +78,7 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
     if init_ok != 1 {
         let exit_code = cef::get_exit_code();
         let _ = std::fs::remove_dir_all(&cache_dir);
-        #[cfg(target_os = "windows")]
-        if exit_code == sys::cef_resultcode_t::CEF_RESULT_CODE_NORMAL_EXIT_AUTO_DE_ELEVATED as i32 {
+        if crate::platform::is_normal_subprocess_exit(exit_code) {
             return Ok(StartupOutcome::SubprocessExited(38));
         }
         return Err(format!("cef::initialize failed (exit_code={exit_code})"));

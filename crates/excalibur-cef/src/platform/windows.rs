@@ -1,0 +1,88 @@
+//! Win32 implementations of the platform window helpers.
+
+use cef::{sys, ImplBrowserHost};
+use raw_window_handle::RawWindowHandle;
+
+pub(crate) fn raw_handle_to_cef(
+    handle: RawWindowHandle,
+) -> Result<sys::cef_window_handle_t, String> {
+    match handle {
+        RawWindowHandle::Win32(win32) => Ok(sys::HWND(
+            std::ptr::without_provenance_mut::<std::ffi::c_void>(win32.hwnd.get() as usize).cast(),
+        )),
+        _ => Err("Unsupported native window handle for CEF child embedding".to_owned()),
+    }
+}
+
+pub(crate) fn resize_native_child(
+    host: &cef::BrowserHost,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+    let hwnd = host.window_handle().0;
+    if !hwnd.is_null() {
+        unsafe {
+            SetWindowPos(
+                hwnd as _,
+                std::ptr::null_mut(),
+                x,
+                y,
+                width,
+                height,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+pub(crate) fn set_native_child_visible(host: &cef::BrowserHost, visible: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNA};
+    let hwnd = host.window_handle().0;
+    if !hwnd.is_null() {
+        unsafe {
+            ShowWindow(hwnd as _, if visible { SW_SHOWNA } else { SW_HIDE });
+        }
+    }
+}
+
+pub(crate) fn focus_native_parent(handle: RawWindowHandle) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+    if let RawWindowHandle::Win32(win32) = handle {
+        let hwnd = win32.hwnd.get() as *mut std::ffi::c_void;
+        if !hwnd.is_null() {
+            unsafe {
+                if GetFocus() != hwnd {
+                    SetFocus(hwnd);
+                }
+            }
+        }
+    }
+}
+
+/// Destroys CEF's child window for one tab. Used by `do_close` so closing a tab never
+/// closes the whole browser window.
+pub(crate) fn destroy_native_child(host: &cef::BrowserHost) {
+    let hwnd = host.window_handle().0;
+    if !hwnd.is_null() {
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd as _);
+        }
+    }
+}
+
+pub(crate) fn before_initialize() {}
+
+/// Command-line switches Chromium must see on this platform.
+pub(crate) fn command_line_switches() -> &'static [(&'static str, Option<&'static str>)] {
+    &[]
+}
+
+pub(crate) fn is_normal_subprocess_exit(exit_code: i32) -> bool {
+    exit_code == cef::sys::cef_resultcode_t::CEF_RESULT_CODE_NORMAL_EXIT_AUTO_DE_ELEVATED as i32
+}
+
+/// The native event CEF passes alongside each key event (unused; only its type differs by OS).
+pub(crate) type OsEvent = cef::sys::MSG;

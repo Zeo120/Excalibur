@@ -13,7 +13,7 @@ use excalibur_core::DomainBlocker;
 use raw_window_handle::RawWindowHandle;
 
 use crate::app::SharedAppState;
-use crate::{bootstrap::CefLibraryGuard, client, native::*, CefEvent, ExcaliburClientHandle};
+use crate::{bootstrap::CefLibraryGuard, client, platform::*, CefEvent, ExcaliburClientHandle};
 
 /// Controls CEF initialization, message pumping, and browser instances.
 pub struct CefRuntime {

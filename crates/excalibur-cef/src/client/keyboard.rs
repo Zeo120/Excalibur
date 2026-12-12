@@ -5,14 +5,7 @@ use std::sync::Arc;
 use cef::{rc::Rc, *};
 
 use super::{BrowserShortcut, CefEvent, ClientContext};
-
-/// The native event CEF passes alongside each key event (unused; only its type differs by OS).
-#[cfg(target_os = "windows")]
-type OsEvent = sys::MSG;
-#[cfg(target_os = "linux")]
-type OsEvent = sys::XEvent;
-#[cfg(target_os = "macos")]
-type OsEvent = ::std::os::raw::c_void;
+use crate::platform::OsEvent;
 
 wrap_keyboard_handler! {
     pub struct ExcaliburKeyboardHandler {

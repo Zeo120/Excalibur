@@ -1,9 +1,4 @@
-#[cfg(target_os = "windows")]
-use std::sync::Arc;
-
 use egui::{Color32, CornerRadius, Stroke};
-#[cfg(target_os = "windows")]
-use egui::{FontData, FontDefinitions, FontFamily};
 
 pub const BG_SHELL: Color32 = Color32::from_rgb(20, 20, 23);
 pub const BG_SURFACE: Color32 = Color32::from_rgb(28, 28, 33);
@@ -25,7 +20,7 @@ pub const STATUS_WARNING: Color32 = Color32::from_rgb(235, 179, 71);
 pub const STATUS_DANGER: Color32 = Color32::from_rgb(239, 95, 95);
 
 pub fn apply_theme(ctx: &egui::Context) {
-    install_system_fonts(ctx);
+    crate::platform::install_system_fonts(ctx);
 
     let mut style = (*ctx.global_style()).clone();
     style.spacing.item_spacing = egui::vec2(6.0, 5.0);
@@ -63,37 +58,4 @@ pub fn apply_theme(ctx: &egui::Context) {
     v.widgets.active.corner_radius = radius;
 
     ctx.set_global_style(style);
-}
-
-fn install_system_fonts(ctx: &egui::Context) {
-    #[cfg(target_os = "windows")]
-    {
-        let mut fonts = FontDefinitions::default();
-        let mut loaded_any = false;
-
-        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
-            fonts
-                .font_data
-                .insert("segoe_ui".to_owned(), Arc::new(FontData::from_owned(bytes)));
-            if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
-                list.insert(0, "segoe_ui".to_owned());
-            }
-            loaded_any = true;
-        }
-        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\consola.ttf") {
-            fonts
-                .font_data
-                .insert("consolas".to_owned(), Arc::new(FontData::from_owned(bytes)));
-            if let Some(list) = fonts.families.get_mut(&FontFamily::Monospace) {
-                list.insert(0, "consolas".to_owned());
-            }
-            loaded_any = true;
-        }
-
-        if loaded_any {
-            ctx.set_fonts(fonts);
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    let _ = ctx;
 }

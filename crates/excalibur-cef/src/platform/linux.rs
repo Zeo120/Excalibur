@@ -1,4 +1,4 @@
-//! Platform window helpers for embedding CEF child views (Win32 on Windows, Xlib on Linux, no-ops elsewhere).
+//! Linux Xlib implementations of the platform window helpers.
 
 use cef::{sys, ImplBrowserHost};
 use raw_window_handle::RawWindowHandle;
@@ -7,70 +7,11 @@ pub(crate) fn raw_handle_to_cef(
     handle: RawWindowHandle,
 ) -> Result<sys::cef_window_handle_t, String> {
     match handle {
-        #[cfg(target_os = "windows")]
-        RawWindowHandle::Win32(win32) => Ok(sys::HWND(
-            std::ptr::without_provenance_mut::<std::ffi::c_void>(win32.hwnd.get() as usize).cast(),
-        )),
-        #[cfg(target_os = "macos")]
-        RawWindowHandle::AppKit(appkit) => Ok(appkit.ns_view.as_ptr() as sys::cef_window_handle_t),
-        #[cfg(target_os = "linux")]
         RawWindowHandle::Xlib(xlib) => Ok(xlib.window as sys::cef_window_handle_t),
         _ => Err("Unsupported native window handle for CEF child embedding".to_owned()),
     }
 }
 
-#[cfg(target_os = "windows")]
-pub(crate) fn resize_native_child(
-    host: &cef::BrowserHost,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
-    let hwnd = host.window_handle().0;
-    if !hwnd.is_null() {
-        unsafe {
-            SetWindowPos(
-                hwnd as _,
-                std::ptr::null_mut(),
-                x,
-                y,
-                width,
-                height,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-pub(crate) fn set_native_child_visible(host: &cef::BrowserHost, visible: bool) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNA};
-    let hwnd = host.window_handle().0;
-    if !hwnd.is_null() {
-        unsafe {
-            ShowWindow(hwnd as _, if visible { SW_SHOWNA } else { SW_HIDE });
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-pub(crate) fn focus_native_parent(handle: RawWindowHandle) {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
-    if let RawWindowHandle::Win32(win32) = handle {
-        let hwnd = win32.hwnd.get() as *mut std::ffi::c_void;
-        if !hwnd.is_null() {
-            unsafe {
-                if GetFocus() != hwnd {
-                    SetFocus(hwnd);
-                }
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
 mod x11 {
     //! One shared Xlib connection, opened lazily, used to move, show and focus CEF's child windows.
     use std::sync::OnceLock;
@@ -99,7 +40,6 @@ mod x11 {
 
 /// Destroys CEF's child X window for one tab. Used by `do_close` so closing a tab never
 /// closes the whole browser window.
-#[cfg(target_os = "linux")]
 pub(crate) fn destroy_native_child(host: &cef::BrowserHost) {
     let window = host.window_handle();
     let Some(c) = x11::conn() else { return };
@@ -114,8 +54,7 @@ pub(crate) fn destroy_native_child(host: &cef::BrowserHost) {
 
 /// Replaces Xlib's default error handlers, which exit the process. A tab closing while
 /// Chromium still references its window produces `BadWindow`; that must be logged, not fatal.
-#[cfg(target_os = "linux")]
-pub(crate) fn install_x_error_handlers() {
+fn install_x_error_handlers() {
     use x11_dl::xlib::{Display, XErrorEvent, Xlib};
 
     unsafe extern "C" fn on_error(_d: *mut Display, e: *mut XErrorEvent) -> std::os::raw::c_int {
@@ -139,7 +78,12 @@ pub(crate) fn install_x_error_handlers() {
     }
 }
 
-#[cfg(target_os = "linux")]
+/// Installs the X error handlers before CEF initializes, so a `BadWindow` from a closing tab
+/// is logged instead of terminating the process.
+pub(crate) fn before_initialize() {
+    install_x_error_handlers();
+}
+
 pub(crate) fn resize_native_child(
     host: &cef::BrowserHost,
     x: i32,
@@ -165,7 +109,6 @@ pub(crate) fn resize_native_child(
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) fn set_native_child_visible(host: &cef::BrowserHost, visible: bool) {
     let window = host.window_handle();
     let Some(c) = x11::conn() else { return };
@@ -182,7 +125,6 @@ pub(crate) fn set_native_child_visible(host: &cef::BrowserHost, visible: bool) {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) fn focus_native_parent(handle: RawWindowHandle) {
     let RawWindowHandle::Xlib(xlib_handle) = handle else {
         return;
@@ -199,18 +141,17 @@ pub(crate) fn focus_native_parent(handle: RawWindowHandle) {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-pub(crate) fn focus_native_parent(_handle: RawWindowHandle) {}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-pub(crate) fn set_native_child_visible(_host: &cef::BrowserHost, _visible: bool) {}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-pub(crate) fn resize_native_child(
-    _host: &cef::BrowserHost,
-    _x: i32,
-    _y: i32,
-    _width: i32,
-    _height: i32,
-) {
+/// Command-line switches Chromium must see on this platform.
+///
+/// Our window is X11 (eframe is built with only the x11 backend), so Chromium must embed
+/// into X11 too and never pick Wayland on its own.
+pub(crate) fn command_line_switches() -> &'static [(&'static str, Option<&'static str>)] {
+    &[("ozone-platform", Some("x11"))]
 }
+
+pub(crate) fn is_normal_subprocess_exit(_exit_code: i32) -> bool {
+    false
+}
+
+/// The native event CEF passes alongside each key event (unused; only its type differs by OS).
+pub(crate) type OsEvent = cef::sys::XEvent;

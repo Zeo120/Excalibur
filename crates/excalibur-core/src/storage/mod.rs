@@ -89,32 +89,8 @@ pub(super) fn unix_now() -> i64 {
 }
 
 fn default_db_path() -> PathBuf {
-    #[cfg(target_os = "windows")]
-    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
-        return PathBuf::from(local_app_data)
-            .join("Excalibur")
-            .join("excalibur.db");
+    if let Some(dir) = crate::platform::default_data_dir() {
+        return dir.join("excalibur.db");
     }
-
-    #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home)
-            .join("Library")
-            .join("Application Support")
-            .join("Excalibur")
-            .join("excalibur.db");
-    }
-
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
-        return PathBuf::from(xdg).join("excalibur").join("excalibur.db");
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home)
-            .join(".local")
-            .join("share")
-            .join("excalibur")
-            .join("excalibur.db");
-    }
-
     std::env::temp_dir().join("excalibur.db")
 }

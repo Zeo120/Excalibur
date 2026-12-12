@@ -92,13 +92,16 @@ wrap_app! {
                 command_line.append_switch(Some(&CefString::from(switch)));
             }
 
-            // Our window is X11 (eframe is built with only the x11 backend), so Chromium
-            // must embed into X11 too and never pick Wayland on its own.
-            #[cfg(target_os = "linux")]
-            command_line.append_switch_with_value(
-                Some(&CefString::from("ozone-platform")),
-                Some(&CefString::from("x11")),
-            );
+            // Platform switches (e.g. the X11 ozone platform on Linux) Chromium must see.
+            for (name, value) in crate::platform::command_line_switches() {
+                match value {
+                    Some(value) => command_line.append_switch_with_value(
+                        Some(&CefString::from(*name)),
+                        Some(&CefString::from(*value)),
+                    ),
+                    None => command_line.append_switch(Some(&CefString::from(*name))),
+                }
+            }
 
             let limit = self.state.config.renderer_process_limit.to_string();
             command_line.append_switch_with_value(
