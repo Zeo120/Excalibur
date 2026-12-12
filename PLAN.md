@@ -125,3 +125,21 @@ Out of scope: an Inspector UI (use `tail -f \| jq`), HAR export, remote IP (CEF'
 1. Phase order: 0 → 1 → 2 → 3 → 4, as above?
 2. Sandbox on in Phase 3, accepting its memory cost (reported as a number)?
 3. Is ECS NDJSON to a local file right for your SIEM, or do you need syslog or a socket?
+
+## Status 2026-12-13 (resume here)
+
+Done: Linux compile (674d0b1), restructure (cc7df85). Build, clippy -D warnings, 15 tests pass.
+First X11 launch: window opens, DuckDuckGo loads, only the main process holds excalibur.db.
+
+Open: page area is black. Two separate bugs, both already present on 674d0b1:
+1. GPU process segfaults (exit_code=139) on the Intel iGPU. `--disable-gpu` stops the crash.
+2. CEF's page window never exists on the X server. `host.window_handle()` returns an XID
+   (always 0x4a00003, in Chromium's client range; its clipboard window 0x4a00000 exists),
+   but `xwininfo -id` says no such window from the start, and the compositor logs
+   `XGetWindowAttributes failed`. Not our do_close, not our X error handlers (tested off),
+   and nothing is logged as an X error in /tmp/excalibur_cef.log.
+   Hypothesis: CreateWindow rejected (visual/depth mismatch with the eframe glow window)
+   or never sent.
+
+Next: get an X protocol trace (X11 `xtrace` via pacman, needs the user's OK, or a small
+Python X proxy) and look for CreateWindow with parent = eframe XID and its reply.
