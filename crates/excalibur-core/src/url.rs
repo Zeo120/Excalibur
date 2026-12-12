@@ -1,3 +1,5 @@
+//! Turns omnibox input into a URL or a search query.
+
 /// Normalizes user omnibox input into a navigable URL or a search engine query.
 pub fn normalize_url_or_search(input: &str, search_template: &str) -> String {
     let trimmed = input.trim();

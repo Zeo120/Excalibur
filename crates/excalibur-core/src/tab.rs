@@ -1,3 +1,5 @@
+//! Tab list, active tab and idle-sleep bookkeeping (no CEF types).
+
 use std::time::{Duration, Instant};
 
 /// Minimal tab state tracked by the host shell.

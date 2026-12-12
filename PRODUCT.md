@@ -37,7 +37,7 @@ Strict low-RAM Chromium: native Rust UI chrome (no secondary JS/Electron runtime
   - SQLite persistence (`rusqlite`) for bookmarks, history, `renderer_process_limit`, `tab_sleep_timeout_secs`, `home_url`, `search_template`, and `ad_block_enabled`.
   - Automated release packaging & intermediate artifact cleanup via `scripts/build-release.ps1`.
 - **Technical constraints**:
-  - Chromium background services, breakpad, sync, component updates, domain reliability, pings, speech API, and extensions are disabled at CEF startup (`--do-not-de-elevate`, `--renderer-process-limit`).
+  - Chromium background services, breakpad, sync, component updates, domain reliability, pings, speech API, and extensions are disabled at CEF startup (`--renderer-process-limit`).
   - No secondary webview or JS runtime for browser chrome.
   - No corporate fluff, emojis, or telemetry.
 

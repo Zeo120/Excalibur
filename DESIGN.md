@@ -11,7 +11,7 @@ colors:
   border-strong: "#3c3c48"
   text-primary: "#f2f2f5"
   text-secondary: "#a1a1ae"
-  text-muted: "#71717e"
+  text-muted: "#8a8a98"
   accent: "#eb7b54"
   accent-soft: "#382119"
   status-success: "#4ad492"
@@ -77,12 +77,12 @@ Defined in `crates/excalibur-app/src/theme.rs`:
 - **Text**:
   - `TEXT_PRIMARY` (`#f2f2f5`): Active tabs, headings, and URL text.
   - `TEXT_SECONDARY` (`#a1a1ae`): Inactive tabs, URL subtitles, and secondary labels.
-  - `TEXT_MUTED` (`#71717e`): Disabled states and sleeping tabs.
+  - `TEXT_MUTED` (`#8a8a98`, 4.6:1 on pills): Disabled states and sleeping tabs.
 - **Accent & Semantic Status**:
   - `ACCENT` (`#eb7b54`): Focused URL pill border, loading indicator dot, active pin/monogram highlight, and primary action borders.
   - `ACCENT_SOFT` (`#382119`): Active press feedback and primary button fill.
   - `STATUS_SUCCESS` (`#4ad492`): HTTPS lock indicator, shield enabled state, low RAM status dot.
-  - `STATUS_WARNING` (`#ebb347`): Bookmarked star, sleeping-tab moon indicator, elevated RAM dot.
+  - `STATUS_WARNING` (`#ebb347`): Lock icon on plain `http://` pages (tooltip: "Not secure"), bookmarked star, sleeping-tab moon indicator, elevated RAM dot.
   - `STATUS_DANGER` (`#ef5f5f`): High RAM dot and validation errors.
 
 ## Typography

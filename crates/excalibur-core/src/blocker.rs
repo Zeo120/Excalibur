@@ -1,3 +1,5 @@
+//! Ad and tracker blocking by host name (exact match or any parent domain).
+
 use std::{
     collections::HashSet,
     sync::atomic::{AtomicBool, Ordering},

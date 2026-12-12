@@ -1,3 +1,6 @@
+//! Browser-agnostic core of Excalibur: config, omnibox URL handling, SQLite storage,
+//! tab bookkeeping, process memory sampling and the ad/tracker domain blocker.
+
 pub mod blocker;
 pub mod config;
 pub mod memory;
