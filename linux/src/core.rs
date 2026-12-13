@@ -144,3 +144,39 @@ pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
         other => other,
     }
 }
+
+/// The user's Downloads folder: `XDG_DOWNLOAD_DIR` from `~/.config/user-dirs.dirs` (or the
+/// environment), else `$HOME/Downloads`.
+pub fn default_download_dir() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let from_line = |line: &str| -> Option<PathBuf> {
+        let value = line
+            .trim()
+            .strip_prefix("XDG_DOWNLOAD_DIR=")?
+            .trim_matches('"');
+        let path = match value.strip_prefix("$HOME") {
+            Some(rest) => home.join(rest.trim_start_matches('/')),
+            None => PathBuf::from(value),
+        };
+        path.is_absolute().then_some(path)
+    };
+    if let Some(dir) = std::env::var("XDG_DOWNLOAD_DIR")
+        .ok()
+        .and_then(|v| from_line(&format!("XDG_DOWNLOAD_DIR={v}")))
+    {
+        return Some(dir);
+    }
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    if let Ok(text) = std::fs::read_to_string(config.join("user-dirs.dirs")) {
+        if let Some(dir) = text
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .find_map(from_line)
+        {
+            return Some(dir);
+        }
+    }
+    Some(home.join("Downloads"))
+}

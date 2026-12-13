@@ -117,3 +117,8 @@ pub fn default_cache_dir() -> Option<PathBuf> {
 pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)
 }
+
+/// Returns `%USERPROFILE%\Downloads`.
+pub fn default_download_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").map(|dir| PathBuf::from(dir).join("Downloads"))
+}

@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use excalibur_cef::{BrowserShortcut, CefEvent, CefRuntime, HostKey, HostKeyCode};
+use excalibur_cef::{BrowserShortcut, CefEvent, CefRuntime, DownloadState, HostKey, HostKeyCode};
 use excalibur_core::{
     normalize_url_or_search, sample_process_tree_memory, BrowserConfig, MemorySnapshot, Storage,
     TabInfo, TabManager,
@@ -96,6 +96,8 @@ pub struct ExcaliburBrowserApp {
     omnibox_wants_focus: bool,
     strip: StripMode,
     status_hint: Option<String>,
+    /// The latest download's status line, and when it ended (shown 8 s more after that).
+    download_status: Option<(String, Option<Instant>)>,
     closed: VecDeque<String>,
     last_bounds: Option<(i32, i32, i32, i32)>,
     last_window_title: String,
@@ -181,6 +183,7 @@ impl ExcaliburBrowserApp {
             omnibox_wants_focus: false,
             strip: StripMode::default(),
             status_hint: None,
+            download_status: None,
             closed: VecDeque::new(),
             last_bounds: None,
             last_window_title: "Excalibur".to_owned(),
@@ -270,6 +273,16 @@ impl eframe::App for ExcaliburBrowserApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.status_hint = None;
+        if let Some((text, ended)) = &self.download_status {
+            match ended.map(|t| t.elapsed()) {
+                Some(age) if age >= Duration::from_secs(8) => self.download_status = None,
+                Some(age) => {
+                    self.status_hint = Some(text.clone());
+                    ctx.request_repaint_after(Duration::from_secs(8) - age);
+                }
+                None => self.status_hint = Some(text.clone()),
+            }
+        }
         self.handle_shortcuts(&ctx);
         edge_resize_handles(&ctx);
         let refocus = ui.input(|i| i.pointer.any_pressed())

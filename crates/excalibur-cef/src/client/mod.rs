@@ -13,6 +13,7 @@ use excalibur_core::DomainBlocker;
 use crate::app::SharedAppState;
 
 mod display;
+mod download;
 mod favicon;
 mod focus;
 mod keyboard;
@@ -21,6 +22,7 @@ mod load;
 mod request;
 
 use display::ExcaliburDisplayHandler;
+use download::ExcaliburDownloadHandler;
 use focus::ExcaliburFocusHandler;
 use keyboard::ExcaliburKeyboardHandler;
 use life_span::ExcaliburLifeSpanHandler;
@@ -123,6 +125,20 @@ pub enum CefEvent {
     BrowserClosed {
         tab_id: u64,
     },
+    /// A download started, progressed or ended; `name` is the file name saved.
+    Download {
+        name: String,
+        percent: i32,
+        state: DownloadState,
+    },
+}
+
+/// Where a download stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadState {
+    InProgress,
+    Complete,
+    Failed,
 }
 
 /// Shared handle to a single tab's underlying CEF browser.
@@ -206,6 +222,10 @@ wrap_client! {
     impl Client {
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(ExcaliburDisplayHandler::new(self.ctx.clone()))
+        }
+
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(ExcaliburDownloadHandler::new(self.ctx.clone()))
         }
 
         fn focus_handler(&self) -> Option<FocusHandler> {

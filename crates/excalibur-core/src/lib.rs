@@ -12,7 +12,7 @@ pub mod url;
 pub use blocker::DomainBlocker;
 pub use config::BrowserConfig;
 pub use memory::{sample_process_tree_memory, MemorySnapshot};
-pub use platform::{create_private_dir, default_cache_dir};
+pub use platform::{create_private_dir, default_cache_dir, default_download_dir};
 pub use storage::{HistoryEntry, Storage};
 pub use tab::{TabInfo, TabManager};
 pub use url::normalize_url_or_search;

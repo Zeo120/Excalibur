@@ -114,6 +114,26 @@ impl ExcaliburBrowserApp {
                     }
                     ctx.request_repaint();
                 }
+                CefEvent::Download {
+                    name,
+                    percent,
+                    state,
+                } => {
+                    let (text, ended) = match state {
+                        DownloadState::InProgress if percent > 0 => {
+                            (format!("Downloading {name}: {percent} %"), None)
+                        }
+                        DownloadState::InProgress => (format!("Downloading {name}"), None),
+                        DownloadState::Complete => {
+                            (format!("Saved {name} to Downloads"), Some(Instant::now()))
+                        }
+                        DownloadState::Failed => {
+                            (format!("Download of {name} failed"), Some(Instant::now()))
+                        }
+                    };
+                    self.download_status = Some((text, ended));
+                    ctx.request_repaint();
+                }
                 CefEvent::RequestBlocked { tab_id } => {
                     self.tabs.increment_blocked(tab_id);
                     ctx.request_repaint();
