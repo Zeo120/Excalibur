@@ -98,3 +98,11 @@ impl NativePump {
 
     pub(crate) fn pump(&self) {}
 }
+
+/// CEF views are direct children of the eframe window, so `bounds` are used as given.
+pub(crate) fn child_bounds(
+    _parent: sys::cef_window_handle_t,
+    bounds: (i32, i32, i32, i32),
+) -> (i32, i32, i32, i32) {
+    bounds
+}

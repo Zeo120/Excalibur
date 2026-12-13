@@ -1,13 +1,13 @@
 use egui::{Color32, CornerRadius, Stroke};
 
-pub const BG_SHELL: Color32 = Color32::from_rgb(20, 20, 23);
-pub const BG_SURFACE: Color32 = Color32::from_rgb(28, 28, 33);
-pub const BG_PILL: Color32 = Color32::from_rgb(35, 35, 41);
-pub const BG_HOVER: Color32 = Color32::from_rgb(46, 46, 54);
-pub const BG_FIELD: Color32 = Color32::from_rgb(15, 15, 18);
+pub const BG_SHELL: Color32 = Color32::from_rgb(0, 0, 0);
+pub const BG_SURFACE: Color32 = Color32::from_rgb(12, 12, 14);
+pub const BG_PILL: Color32 = Color32::from_rgb(20, 20, 23);
+pub const BG_HOVER: Color32 = Color32::from_rgb(30, 30, 35);
+pub const BG_FIELD: Color32 = Color32::from_rgb(0, 0, 0);
 
-pub const BORDER_HAIRLINE: Color32 = Color32::from_rgb(40, 40, 48);
-pub const BORDER_STRONG: Color32 = Color32::from_rgb(60, 60, 72);
+pub const BORDER_HAIRLINE: Color32 = Color32::from_rgb(28, 28, 32);
+pub const BORDER_STRONG: Color32 = Color32::from_rgb(52, 52, 60);
 
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(242, 242, 245);
 pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(161, 161, 174);

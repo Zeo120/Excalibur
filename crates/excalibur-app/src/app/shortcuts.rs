@@ -31,18 +31,8 @@ impl ExcaliburBrowserApp {
                 self.focus_host_next_frame = true;
             }
             BrowserShortcut::ToggleSidebar => {
-                self.compact_mode = !self.compact_mode;
+                self.tab_strip_hidden = !self.tab_strip_hidden;
                 self.last_bounds = None;
-            }
-            BrowserShortcut::ToggleBookmark => {
-                self.toggle_bookmark_active();
-            }
-            BrowserShortcut::ToggleBookmarksDrawer => {
-                self.drawer
-                    .toggle(ActiveDrawer::Bookmarks, &self.storage, &self.config);
-                if self.drawer.active.is_some() {
-                    self.focus_host_next_frame = true;
-                }
             }
             BrowserShortcut::ToggleHistoryDrawer => {
                 self.drawer
@@ -64,36 +54,23 @@ impl ExcaliburBrowserApp {
     }
 
     pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        let (
-            ctrl_t,
-            ctrl_w,
-            ctrl_l,
-            ctrl_backslash,
-            alt_s,
-            ctrl_d,
-            ctrl_b,
-            ctrl_h,
-            reload_key,
-            tab_fwd,
-            tab_bwd,
-        ) = ctx.input(|i| {
-            let cmd = i.modifiers.command;
-            let shift = i.modifiers.shift;
-            let alt_only = i.modifiers.alt && !cmd && !shift;
-            (
-                cmd && !shift && i.key_pressed(egui::Key::T),
-                cmd && !shift && i.key_pressed(egui::Key::W),
-                cmd && !shift && i.key_pressed(egui::Key::L),
-                cmd && !shift && i.key_pressed(egui::Key::Backslash),
-                alt_only && i.key_pressed(egui::Key::S),
-                cmd && !shift && i.key_pressed(egui::Key::D),
-                cmd && !shift && i.key_pressed(egui::Key::B),
-                cmd && !shift && i.key_pressed(egui::Key::H),
-                i.key_pressed(egui::Key::F5) || (cmd && i.key_pressed(egui::Key::R)),
-                cmd && !shift && i.key_pressed(egui::Key::Tab),
-                cmd && shift && i.key_pressed(egui::Key::Tab),
-            )
-        });
+        let (ctrl_t, ctrl_w, ctrl_l, ctrl_backslash, alt_s, ctrl_h, reload_key, tab_fwd, tab_bwd) =
+            ctx.input(|i| {
+                let cmd = i.modifiers.command;
+                let shift = i.modifiers.shift;
+                let alt_only = i.modifiers.alt && !cmd && !shift;
+                (
+                    cmd && !shift && i.key_pressed(egui::Key::T),
+                    cmd && !shift && i.key_pressed(egui::Key::W),
+                    cmd && !shift && i.key_pressed(egui::Key::L),
+                    cmd && !shift && i.key_pressed(egui::Key::Backslash),
+                    alt_only && i.key_pressed(egui::Key::S),
+                    cmd && !shift && i.key_pressed(egui::Key::H),
+                    i.key_pressed(egui::Key::F5) || (cmd && i.key_pressed(egui::Key::R)),
+                    cmd && !shift && i.key_pressed(egui::Key::Tab),
+                    cmd && shift && i.key_pressed(egui::Key::Tab),
+                )
+            });
 
         if ctrl_t {
             self.execute_shortcut(ctx, BrowserShortcut::NewTab);
@@ -111,12 +88,6 @@ impl ExcaliburBrowserApp {
         }
         if ctrl_backslash || alt_s {
             self.execute_shortcut(ctx, BrowserShortcut::ToggleSidebar);
-        }
-        if ctrl_d {
-            self.execute_shortcut(ctx, BrowserShortcut::ToggleBookmark);
-        }
-        if ctrl_b {
-            self.execute_shortcut(ctx, BrowserShortcut::ToggleBookmarksDrawer);
         }
         if ctrl_h {
             self.execute_shortcut(ctx, BrowserShortcut::ToggleHistoryDrawer);

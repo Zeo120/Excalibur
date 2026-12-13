@@ -43,7 +43,7 @@ fn content_container(
     unsafe {
         let screen = (c.xlib.XDefaultScreen)(c.display);
         let mut attrs: XSetWindowAttributes = std::mem::zeroed();
-        attrs.background_pixel = 0x14_14_17; // theme::BG_SHELL, shown before a page paints
+        attrs.background_pixel = 0x00_00_00; // theme::BG_SHELL, shown before a page paints
         attrs.border_pixel = 0;
         attrs.colormap = (c.xlib.XDefaultColormap)(c.display, screen);
         let window = (c.xlib.XCreateWindow)(
@@ -70,6 +70,22 @@ fn content_container(
         (c.xlib.XSync)(c.display, 0);
         Some(window)
     }
+}
+
+/// Places the content container at `bounds` (eframe window coordinates) and returns where the
+/// new CEF view goes inside it: the container's origin, at full size.
+pub(crate) fn child_bounds(
+    parent: sys::cef_window_handle_t,
+    bounds: (i32, i32, i32, i32),
+) -> (i32, i32, i32, i32) {
+    let (x, y, w, h) = bounds;
+    if let Some(c) = x11::conn() {
+        unsafe {
+            (c.xlib.XMoveResizeWindow)(c.display, parent, x, y, w.max(1) as u32, h.max(1) as u32);
+            (c.xlib.XSync)(c.display, 0);
+        }
+    }
+    (0, 0, w, h)
 }
 
 /// Direct children of `window`, as reported by the X server.

@@ -1,4 +1,4 @@
-use excalibur_core::{BookmarkEntry, BrowserConfig, HistoryEntry, Storage};
+use excalibur_core::{BrowserConfig, HistoryEntry, Storage};
 
 use crate::{
     icons::{icon_button, IconKind},
@@ -7,7 +7,6 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveDrawer {
-    Bookmarks,
     History,
     Settings,
 }
@@ -21,7 +20,6 @@ pub enum DrawerAction {
 pub struct DrawerState {
     pub active: Option<ActiveDrawer>,
     pub history_query: String,
-    pub bookmarks: Vec<BookmarkEntry>,
     pub history: Vec<HistoryEntry>,
     pub draft_home_url: String,
     pub draft_search_template: String,
@@ -29,7 +27,6 @@ pub struct DrawerState {
     pub draft_sleep_secs: String,
     pub draft_ad_block: bool,
     pub status_message: Option<(bool, String)>,
-    pub bookmarks_dirty: bool,
 }
 
 impl DrawerState {
@@ -37,7 +34,6 @@ impl DrawerState {
         Self {
             active: None,
             history_query: String::new(),
-            bookmarks: Vec::new(),
             history: Vec::new(),
             draft_home_url: config.home_url.clone(),
             draft_search_template: config.search_template.clone(),
@@ -45,7 +41,6 @@ impl DrawerState {
             draft_sleep_secs: config.tab_sleep_timeout_secs.to_string(),
             draft_ad_block: config.ad_block_enabled,
             status_message: None,
-            bookmarks_dirty: false,
         }
     }
 
@@ -61,9 +56,6 @@ impl DrawerState {
 
     pub fn refresh(&mut self, storage: &Storage, config: &BrowserConfig) {
         match self.active {
-            Some(ActiveDrawer::Bookmarks) => {
-                self.bookmarks = storage.list_bookmarks().unwrap_or_default();
-            }
             Some(ActiveDrawer::History) => {
                 self.history = storage
                     .search_history(&self.history_query, 100)
@@ -95,7 +87,6 @@ impl DrawerState {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let heading = match active {
-                        ActiveDrawer::Bookmarks => "Bookmarks",
                         ActiveDrawer::History => "History",
                         ActiveDrawer::Settings => "Settings",
                     };
@@ -119,9 +110,6 @@ impl DrawerState {
                 ui.add_space(8.0);
 
                 match active {
-                    ActiveDrawer::Bookmarks => {
-                        action = self.show_bookmarks(ui, storage);
-                    }
                     ActiveDrawer::History => {
                         action = self.show_history(ui, storage);
                     }
@@ -131,80 +119,6 @@ impl DrawerState {
                 }
             });
 
-        action
-    }
-
-    fn show_bookmarks(&mut self, ui: &mut egui::Ui, storage: &Storage) -> Option<DrawerAction> {
-        let mut action = None;
-        let mut deleted_url = None;
-
-        if self.bookmarks.is_empty() {
-            ui.label(
-                egui::RichText::new(
-                    "No bookmarks saved yet. Click the star icon or press Ctrl+D on any page.",
-                )
-                .color(theme::TEXT_SECONDARY),
-            );
-            return None;
-        }
-
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for bm in &self.bookmarks {
-                let row_frame = egui::Frame::NONE
-                    .fill(theme::BG_PILL)
-                    .corner_radius(egui::CornerRadius::same(7))
-                    .inner_margin(egui::Margin::symmetric(8, 6));
-                row_frame.show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.set_max_width(206.0);
-                            if ui
-                                .selectable_label(false, truncate_text(&bm.title, 26))
-                                .on_hover_text(&bm.url)
-                                .clicked()
-                            {
-                                action = Some(DrawerAction::NavigateActive(bm.url.clone()));
-                            }
-                            if ui
-                                .add(
-                                    egui::Label::new(
-                                        egui::RichText::new(truncate_text(&bm.url, 32))
-                                            .size(11.0)
-                                            .color(theme::TEXT_SECONDARY),
-                                    )
-                                    .sense(egui::Sense::click()),
-                                )
-                                .on_hover_text(&bm.url)
-                                .clicked()
-                            {
-                                action = Some(DrawerAction::NavigateActive(bm.url.clone()));
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if icon_button(ui, IconKind::Close, true, false, None)
-                                .on_hover_text("Remove bookmark")
-                                .clicked()
-                            {
-                                deleted_url = Some(bm.url.clone());
-                            }
-                            if icon_button(ui, IconKind::Plus, true, false, None)
-                                .on_hover_text("Open in new tab")
-                                .clicked()
-                            {
-                                action = Some(DrawerAction::OpenNewTab(bm.url.clone()));
-                            }
-                        });
-                    });
-                });
-                ui.add_space(4.0);
-            }
-        });
-
-        if let Some(url) = deleted_url {
-            let _ = storage.remove_bookmark_by_url(&url);
-            self.bookmarks = storage.list_bookmarks().unwrap_or_default();
-            self.bookmarks_dirty = true;
-        }
         action
     }
 

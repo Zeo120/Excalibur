@@ -30,8 +30,6 @@ pub enum BrowserShortcut {
     CloseTab,
     FocusOmnibox,
     ToggleSidebar,
-    ToggleBookmark,
-    ToggleBookmarksDrawer,
     ToggleHistoryDrawer,
     Reload,
     NextTab,

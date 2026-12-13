@@ -1,25 +1,25 @@
-//! Browser chrome: nav buttons, URL pill, utility buttons, sidebar and compact top bar.
+//! Browser chrome: one-row toolbar (nav, URL pill, utilities) and the icon tab strip.
 
 use super::*;
 
 impl ExcaliburBrowserApp {
     pub(super) fn render_nav_controls(&mut self, ui: &mut egui::Ui, snap: &ActiveUiSnapshot) {
-        let sidebar_tip = if self.compact_mode {
-            "Show sidebar (Ctrl+\\ or Alt+S)"
+        let sidebar_tip = if self.tab_strip_hidden {
+            "Show tabs (Ctrl+\\ or Alt+S)"
         } else {
-            "Switch to compact top bar (Ctrl+\\ or Alt+S)"
+            "Hide tabs (Ctrl+\\ or Alt+S)"
         };
         if icon_button(
             ui,
             IconKind::Sidebar,
             true,
             false,
-            (!self.compact_mode).then_some(theme::TEXT_PRIMARY),
+            (!self.tab_strip_hidden).then_some(theme::TEXT_PRIMARY),
         )
         .on_hover_text(sidebar_tip)
         .clicked()
         {
-            self.compact_mode = !self.compact_mode;
+            self.tab_strip_hidden = !self.tab_strip_hidden;
             self.last_bounds = None;
         }
 
@@ -75,8 +75,8 @@ impl ExcaliburBrowserApp {
         };
         let pill_frame = egui::Frame::NONE
             .fill(theme::BG_PILL)
-            .corner_radius(egui::CornerRadius::same(8))
-            .inner_margin(egui::Margin::symmetric(8, 4))
+            .corner_radius(egui::CornerRadius::same(14))
+            .inner_margin(egui::Margin::symmetric(10, 3))
             .stroke(stroke);
 
         let count_width = if snap.tab_blocked > 0 {
@@ -85,7 +85,7 @@ impl ExcaliburBrowserApp {
         } else {
             0.0
         };
-        let trailing_width = 50.0 + count_width;
+        let trailing_width = 26.0 + count_width;
         let text_width = (pill_width - 16.0 - 17.0 - trailing_width).max(40.0);
 
         pill_frame.show(ui, |ui| {
@@ -170,36 +170,31 @@ impl ExcaliburBrowserApp {
                                 .color(theme::STATUS_SUCCESS),
                         );
                     }
-
-                    let (star_icon, star_tint) = if snap.is_bookmarked {
-                        (IconKind::StarFilled, Some(theme::STATUS_WARNING))
-                    } else {
-                        (IconKind::StarOutline, None)
-                    };
-                    if icon_button_sized(
-                        ui,
-                        star_icon,
-                        20.0,
-                        snap.active_id.is_some(),
-                        false,
-                        star_tint,
-                    )
-                    .on_hover_text("Bookmark (Ctrl+D)")
-                    .clicked()
-                    {
-                        actions.toggle_bookmark = true;
-                    }
                 },
             );
         });
     }
 
+    /// Right end of the toolbar: memory readout and "sleep idle tabs".
     pub(super) fn render_utility_controls(
         &mut self,
         ui: &mut egui::Ui,
         snap: &ActiveUiSnapshot,
         actions: &mut ChromeActions,
     ) {
+        if icon_button(
+            ui,
+            IconKind::Sleep,
+            snap.idle_sleepable_count > 0,
+            false,
+            (snap.idle_sleepable_count > 0).then_some(theme::STATUS_WARNING),
+        )
+        .on_hover_text(format!("Sleep {} idle tabs", snap.idle_sleepable_count))
+        .clicked()
+        {
+            actions.trigger_sleep_idle = true;
+        }
+
         let ram_color = if self.memory.total_mb >= 700.0 {
             theme::STATUS_DANGER
         } else if self.memory.total_mb >= 350.0 {
@@ -207,11 +202,6 @@ impl ExcaliburBrowserApp {
         } else {
             theme::STATUS_SUCCESS
         };
-
-        let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 14.0), egui::Sense::hover());
-        ui.painter()
-            .circle_filled(dot_rect.center(), 3.0, ram_color);
-
         ui.add(
             egui::Label::new(
                 egui::RichText::new(format!("{:.0} MB", self.memory.total_mb))
@@ -228,224 +218,117 @@ impl ExcaliburBrowserApp {
             self.memory.chromium_mb,
             snap.sleeping_count
         ));
-
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-
-            if icon_button(
-                ui,
-                IconKind::Settings,
-                true,
-                self.drawer.active == Some(ActiveDrawer::Settings),
-                None,
-            )
-            .on_hover_text("Settings")
-            .clicked()
-            {
-                self.drawer
-                    .toggle(ActiveDrawer::Settings, &self.storage, &self.config);
-            }
-            if icon_button(
-                ui,
-                IconKind::History,
-                true,
-                self.drawer.active == Some(ActiveDrawer::History),
-                None,
-            )
-            .on_hover_text("History (Ctrl+H)")
-            .clicked()
-            {
-                self.drawer
-                    .toggle(ActiveDrawer::History, &self.storage, &self.config);
-            }
-            if icon_button(
-                ui,
-                IconKind::Bookmarks,
-                true,
-                self.drawer.active == Some(ActiveDrawer::Bookmarks),
-                None,
-            )
-            .on_hover_text("Bookmarks (Ctrl+B)")
-            .clicked()
-            {
-                self.drawer
-                    .toggle(ActiveDrawer::Bookmarks, &self.storage, &self.config);
-            }
-            if icon_button(
-                ui,
-                IconKind::Sleep,
-                snap.idle_sleepable_count > 0,
-                false,
-                (snap.idle_sleepable_count > 0).then_some(theme::STATUS_WARNING),
-            )
-            .on_hover_text(format!("Sleep {} idle tabs", snap.idle_sleepable_count))
-            .clicked()
-            {
-                actions.trigger_sleep_idle = true;
-            }
-        });
+        let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 14.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(dot_rect.center(), 3.0, ram_color);
     }
 
-    pub(super) fn show_sidebar(
+    /// Single 40 px row: sidebar toggle, back, forward, reload, URL pill, utilities.
+    pub(super) fn show_toolbar(
         &mut self,
         ui: &mut egui::Ui,
-        ctx: &egui::Context,
         snap: &ActiveUiSnapshot,
         chrome: &mut ChromeActions,
     ) {
-        let mut tab_actions = TabActions::default();
-        let sidebar_frame = egui::Frame::NONE
-            .fill(theme::BG_SHELL)
-            .inner_margin(egui::Margin::symmetric(10, 10));
-
-        egui::Panel::left("excalibur_sidebar")
-            .exact_size(240.0)
-            .show_separator_line(false)
-            .frame(sidebar_frame)
-            .show(ui, |ui| {
-                let inner_w = ui.available_width();
-
-                // Navigation controls row
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 3.0;
-                    self.render_nav_controls(ui, snap);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_button(ui, IconKind::Plus, true, false, None)
-                            .on_hover_text("New tab (Ctrl+T)")
-                            .clicked()
-                        {
-                            tab_actions.open_new = true;
-                        }
-                    });
-                });
-
-                ui.add_space(8.0);
-
-                // Integrated Zen URL pill
-                self.render_url_pill(ui, inner_w, snap, chrome);
-
-                ui.add_space(8.0);
-                paint_hairline_rule(ui, inner_w);
-                ui.add_space(6.0);
-
-                // Pinned tabs compact tiles (if any)
-                let has_pinned = self.tabs.tabs().iter().any(|t| t.pinned);
-                if has_pinned {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
-                        for tab in self.tabs.tabs().iter().filter(|t| t.pinned) {
-                            let is_active = Some(tab.id) == snap.active_id;
-                            let favicon = self.favicons.get(&tab.id);
-                            render_pinned_tile(ui, tab, favicon, is_active, &mut tab_actions);
-                        }
-                    });
-                    ui.add_space(6.0);
-                    paint_hairline_rule(ui, inner_w);
-                    ui.add_space(6.0);
-                }
-
-                // Vertical tab list
-                let footer_reserve = 46.0;
-                let list_height = (ui.available_height() - footer_reserve).max(80.0);
-
-                ui.allocate_ui(egui::vec2(inner_w, list_height), |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("zen_vertical_tabs")
-                        .max_height(list_height)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 3.0;
-                            for tab in self.tabs.tabs().iter().filter(|t| !t.pinned) {
-                                let is_active = Some(tab.id) == snap.active_id;
-                                let favicon = self.favicons.get(&tab.id);
-                                render_vertical_tab_row(
-                                    ui,
-                                    tab,
-                                    favicon,
-                                    is_active,
-                                    &mut tab_actions,
-                                );
-                            }
-
-                            ui.add_space(4.0);
-                            if render_new_tab_row(ui) {
-                                tab_actions.open_new = true;
-                            }
-                        });
-                });
-
-                // Quiet bottom utility footer
-                paint_hairline_rule(ui, inner_w);
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.set_height(26.0);
-                    self.render_utility_controls(ui, snap, chrome);
-                });
-            });
-
-        self.apply_tab_actions(ctx, tab_actions);
-    }
-
-    pub(super) fn show_compact_top_bar(
-        &mut self,
-        ui: &mut egui::Ui,
-        ctx: &egui::Context,
-        snap: &ActiveUiSnapshot,
-        chrome: &mut ChromeActions,
-    ) {
-        let mut tab_actions = TabActions::default();
-        let top_frame = egui::Frame::NONE
+        let frame = egui::Frame::NONE
             .fill(theme::BG_SHELL)
             .inner_margin(egui::Margin::symmetric(8, 6));
 
-        egui::Panel::top("excalibur_compact_bar")
-            .exact_size(42.0)
+        egui::Panel::top("excalibur_toolbar")
+            .exact_size(40.0)
             .show_separator_line(false)
-            .frame(top_frame)
+            .frame(frame)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     self.render_nav_controls(ui, snap);
+                    ui.add_space(8.0);
 
-                    ui.add_space(2.0);
-
-                    let total_w = ui.available_width();
-                    let pill_w = (total_w * 0.28).clamp(200.0, 320.0);
+                    let utilities_w = 120.0;
+                    let pill_w = (ui.available_width() - utilities_w).max(160.0);
                     self.render_url_pill(ui, pill_w, snap, chrome);
 
-                    ui.add_space(4.0);
-
-                    let right_reserve = 200.0;
-                    let tabs_width = (ui.available_width() - right_reserve).max(100.0);
-
-                    ui.allocate_ui(egui::vec2(tabs_width, 28.0), |ui| {
-                        egui::ScrollArea::horizontal()
-                            .id_salt("compact_tab_scroll")
-                            .show(ui, |ui| {
-                                ui.horizontal_centered(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
-                                    for tab in self.tabs.tabs() {
-                                        let is_active = Some(tab.id) == snap.active_id;
-                                        let favicon = self.favicons.get(&tab.id);
-                                        render_compact_tab_pill(
-                                            ui,
-                                            tab,
-                                            favicon,
-                                            is_active,
-                                            &mut tab_actions,
-                                        );
-                                    }
-                                    if icon_button(ui, IconKind::Plus, true, false, None)
-                                        .on_hover_text("New tab (Ctrl+T)")
-                                        .clicked()
-                                    {
-                                        tab_actions.open_new = true;
-                                    }
-                                });
-                            });
-                    });
-
+                    ui.add_space(6.0);
                     self.render_utility_controls(ui, snap, chrome);
+                });
+            });
+    }
+
+    /// 48 px strip of tab icons with "+" under them; history and settings at the bottom.
+    pub(super) fn show_tab_strip(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        snap: &ActiveUiSnapshot,
+    ) {
+        let mut tab_actions = TabActions::default();
+        let frame = egui::Frame::NONE
+            .fill(theme::BG_SHELL)
+            .inner_margin(egui::Margin::symmetric(8, 6));
+
+        egui::Panel::left("excalibur_tab_strip")
+            .exact_size(48.0)
+            .show_separator_line(false)
+            .frame(frame)
+            .show(ui, |ui| {
+                let footer_h = 72.0;
+                let list_h = (ui.available_height() - footer_h).max(40.0);
+                ui.allocate_ui(egui::vec2(ui.available_width(), list_h), |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("excalibur_tab_icons")
+                        .max_height(list_h)
+                        .auto_shrink([false, false])
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            ui.vertical_centered(|ui| {
+                                let pinned = self.tabs.tabs().iter().filter(|t| t.pinned);
+                                let rest = self.tabs.tabs().iter().filter(|t| !t.pinned);
+                                for tab in pinned.chain(rest) {
+                                    let is_active = Some(tab.id) == snap.active_id;
+                                    let favicon = self.favicons.get(&tab.id);
+                                    render_tab_icon(ui, tab, favicon, is_active, &mut tab_actions);
+                                }
+                                if icon_button_sized(ui, IconKind::Plus, 32.0, true, false, None)
+                                    .on_hover_text("New tab (Ctrl+T)")
+                                    .clicked()
+                                {
+                                    tab_actions.open_new = true;
+                                }
+                            });
+                        });
+                });
+
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    if icon_button_sized(
+                        ui,
+                        IconKind::Settings,
+                        30.0,
+                        true,
+                        self.drawer.active == Some(ActiveDrawer::Settings),
+                        None,
+                    )
+                    .on_hover_text("Settings")
+                    .clicked()
+                    {
+                        self.drawer
+                            .toggle(ActiveDrawer::Settings, &self.storage, &self.config);
+                    }
+                    if icon_button_sized(
+                        ui,
+                        IconKind::History,
+                        30.0,
+                        true,
+                        self.drawer.active == Some(ActiveDrawer::History),
+                        None,
+                    )
+                    .on_hover_text("History (Ctrl+H)")
+                    .clicked()
+                    {
+                        self.drawer
+                            .toggle(ActiveDrawer::History, &self.storage, &self.config);
+                    }
                 });
             });
 

@@ -58,8 +58,6 @@ wrap_keyboard_handler! {
 
 // Windows virtual-key codes used by browser shortcuts.
 const VK_TAB: i32 = 0x09;
-const VK_B: i32 = 0x42;
-const VK_D: i32 = 0x44;
 const VK_H: i32 = 0x48;
 const VK_L: i32 = 0x4C;
 const VK_R: i32 = 0x52;
@@ -87,8 +85,6 @@ fn shortcut_for_key(key_code: i32, cmd: bool, alt: bool, shift: bool) -> Option<
         (VK_W, false) => Some(BrowserShortcut::CloseTab),
         (VK_L, false) => Some(BrowserShortcut::FocusOmnibox),
         (VK_OEM_5_BACKSLASH, false) => Some(BrowserShortcut::ToggleSidebar),
-        (VK_D, false) => Some(BrowserShortcut::ToggleBookmark),
-        (VK_B, false) => Some(BrowserShortcut::ToggleBookmarksDrawer),
         (VK_H, false) => Some(BrowserShortcut::ToggleHistoryDrawer),
         (VK_R, _) => Some(BrowserShortcut::Reload),
         (VK_TAB, true) => Some(BrowserShortcut::PrevTab),

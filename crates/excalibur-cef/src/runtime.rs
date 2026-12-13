@@ -78,11 +78,12 @@ impl CefRuntime {
             self.event_tx.clone(),
         );
 
+        let (x, y, width, height) = child_bounds(parent_handle, bounds);
         let cef_rect = Rect {
-            x: bounds.0,
-            y: bounds.1,
-            width: bounds.2.max(1),
-            height: bounds.3.max(1),
+            x,
+            y,
+            width: width.max(1),
+            height: height.max(1),
         };
         let window_info = WindowInfo {
             runtime_style: cef::RuntimeStyle::ALLOY,

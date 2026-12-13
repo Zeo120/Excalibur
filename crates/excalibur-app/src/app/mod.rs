@@ -47,7 +47,6 @@ struct TabActions {
 struct ChromeActions {
     omnibox_focused: bool,
     submit_navigation: bool,
-    toggle_bookmark: bool,
     toggle_blocker: bool,
     trigger_sleep_idle: bool,
 }
@@ -59,7 +58,6 @@ struct ActiveUiSnapshot {
     is_loading: bool,
     is_sleeping: bool,
     current_url: String,
-    is_bookmarked: bool,
     tab_blocked: u64,
     idle_sleepable_count: usize,
     sleeping_count: usize,
@@ -76,12 +74,9 @@ pub struct ExcaliburBrowserApp {
     omnibox_text: String,
     focus_omnibox_next_frame: bool,
     focus_host_next_frame: bool,
-    compact_mode: bool,
+    tab_strip_hidden: bool,
     last_bounds: Option<(i32, i32, i32, i32)>,
     last_window_title: String,
-    cached_bookmark_url: String,
-    cached_is_bookmarked: bool,
-    bookmark_cache_dirty: bool,
     memory: MemorySnapshot,
     memory_trigger_tx: mpsc::Sender<()>,
     memory_result_rx: mpsc::Receiver<MemorySnapshot>,
@@ -142,12 +137,9 @@ impl ExcaliburBrowserApp {
             omnibox_text: initial_url,
             focus_omnibox_next_frame: false,
             focus_host_next_frame: false,
-            compact_mode: false,
+            tab_strip_hidden: false,
             last_bounds: None,
             last_window_title: "Excalibur".to_owned(),
-            cached_bookmark_url: String::new(),
-            cached_is_bookmarked: false,
-            bookmark_cache_dirty: true,
             memory,
             memory_trigger_tx,
             memory_result_rx,
@@ -200,13 +192,6 @@ impl eframe::App for ExcaliburBrowserApp {
                 })
                 .unwrap_or((None, false, false, false, false, String::new(), 0));
 
-        if self.bookmark_cache_dirty || current_url != self.cached_bookmark_url {
-            self.cached_bookmark_url = current_url.clone();
-            self.cached_is_bookmarked = !current_url.is_empty()
-                && self.storage.is_bookmarked(&current_url).unwrap_or(false);
-            self.bookmark_cache_dirty = false;
-        }
-        let is_bookmarked = self.cached_is_bookmarked;
         let snap = ActiveUiSnapshot {
             active_id,
             can_back,
@@ -214,7 +199,6 @@ impl eframe::App for ExcaliburBrowserApp {
             is_loading,
             is_sleeping,
             current_url,
-            is_bookmarked,
             tab_blocked,
             idle_sleepable_count: self.tabs.idle_sleepable_ids().len(),
             sleeping_count: self.tabs.tabs().iter().filter(|t| t.is_sleeping).count(),
@@ -222,15 +206,11 @@ impl eframe::App for ExcaliburBrowserApp {
 
         let mut chrome = ChromeActions::default();
 
-        if self.compact_mode {
-            self.show_compact_top_bar(ui, &ctx, &snap, &mut chrome);
-        } else {
-            self.show_sidebar(ui, &ctx, &snap, &mut chrome);
+        self.show_toolbar(ui, &snap, &mut chrome);
+        if !self.tab_strip_hidden {
+            self.show_tab_strip(ui, &ctx, &snap);
         }
 
-        if chrome.toggle_bookmark {
-            self.toggle_bookmark_active();
-        }
         if chrome.toggle_blocker {
             self.toggle_ad_block();
         }
@@ -258,25 +238,12 @@ impl eframe::App for ExcaliburBrowserApp {
                 }
             }
         }
-        if self.drawer.bookmarks_dirty {
-            self.bookmark_cache_dirty = true;
-            self.drawer.bookmarks_dirty = false;
-        }
 
-        let inset_margin = if self.compact_mode {
-            egui::Margin {
-                left: 6,
-                right: 6,
-                top: 2,
-                bottom: 6,
-            }
-        } else {
-            egui::Margin {
-                left: 0,
-                right: 6,
-                top: 6,
-                bottom: 6,
-            }
+        let inset_margin = egui::Margin {
+            left: if self.tab_strip_hidden { 6 } else { 0 },
+            right: 6,
+            top: 0,
+            bottom: 6,
         };
 
         egui::CentralPanel::no_frame()
