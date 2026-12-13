@@ -60,8 +60,16 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
     let log_path = cache_root.join("excalibur_cef.log");
     let log_file = CefString::from(log_path.to_string_lossy().as_ref());
 
+    // Probed before CEF starts any thread (the probe forks).
+    let sandboxed = crate::platform::sandbox_available();
+    if !sandboxed {
+        eprintln!(
+            "Excalibur: Chromium's sandbox cannot run here (unprivileged user namespaces are \
+             blocked); starting unsandboxed."
+        );
+    }
     let settings = Settings {
-        no_sandbox: 1,
+        no_sandbox: i32::from(!sandboxed),
         external_message_pump: 1,
         persist_session_cookies: 0,
         root_cache_path,
@@ -100,6 +108,7 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
         browsers: Arc::new(Mutex::new(Vec::new())),
         closing_browsers: Arc::new(Mutex::new(Vec::new())),
         shutdown_done: AtomicBool::new(false),
+        sandboxed,
     }))
 }
 

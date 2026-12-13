@@ -76,6 +76,11 @@ pub(crate) fn close_native_child(host: &cef::BrowserHost) -> bool {
 
 pub(crate) fn before_initialize() {}
 
+/// The Windows sandbox needs CEF's `cef_sandbox` library linked in, which is not done yet.
+pub(crate) fn sandbox_available() -> bool {
+    false
+}
+
 /// Command-line switches Chromium must see on this platform.
 pub(crate) fn command_line_switches() -> &'static [(&'static str, Option<&'static str>)] {
     &[]

@@ -50,7 +50,10 @@ fn copy_runtime_if_needed() {
     let Some(source_dir) = source_dir else {
         // CEF is not unpacked yet on a clean build; a path that does not exist makes Cargo
         // run this script again on the next build, which then copies the runtime.
-        println!("cargo::rerun-if-changed={}", build_dir.join(marker).display());
+        println!(
+            "cargo::rerun-if-changed={}",
+            build_dir.join(marker).display()
+        );
         return;
     };
 

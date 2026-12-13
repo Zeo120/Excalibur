@@ -27,9 +27,15 @@ pub struct CefRuntime {
     pub(crate) closing_browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
     pub(crate) shutdown_done: AtomicBool,
     pub(crate) native_pump: NativePump,
+    pub(crate) sandboxed: bool,
 }
 
 impl CefRuntime {
+    /// Whether pages run inside Chromium's sandbox.
+    pub fn is_sandboxed(&self) -> bool {
+        self.sandboxed
+    }
+
     /// Returns the shared domain blocker used by CEF resource request handlers.
     pub fn blocker(&self) -> &Arc<DomainBlocker> {
         &self.blocker
