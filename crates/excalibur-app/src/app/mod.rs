@@ -107,6 +107,10 @@ pub struct ExcaliburBrowserApp {
     last_memory_poll: Instant,
     /// Set when the window close was deferred so the tabs can close first.
     closing_since: Option<Instant>,
+    /// URLs from later launches of Excalibur, each opened as a tab.
+    launch_rx: mpsc::Receiver<String>,
+    /// Keeps the single-instance socket until the window closes.
+    _instance: Option<crate::platform::Instance>,
 }
 
 impl ExcaliburBrowserApp {
@@ -116,6 +120,7 @@ impl ExcaliburBrowserApp {
         storage: Storage,
         runtime: Rc<CefRuntime>,
         initial_url: String,
+        mut instance: Option<crate::platform::Instance>,
     ) -> Self {
         let ctx = cc.egui_ctx.clone();
         runtime.set_wake_callback(Arc::new(move |delay_ms| {
@@ -151,6 +156,16 @@ impl ExcaliburBrowserApp {
             })
             .ok();
 
+        let (launch_tx, launch_rx) = mpsc::channel::<String>();
+        if let Some(instance) = instance.as_mut() {
+            let launch_ctx = cc.egui_ctx.clone();
+            instance.serve(move |url| {
+                if launch_tx.send(url).is_ok() {
+                    launch_ctx.request_repaint();
+                }
+            });
+        }
+
         let now = Instant::now();
         Self {
             config,
@@ -176,6 +191,8 @@ impl ExcaliburBrowserApp {
             last_housekeeping: now,
             last_memory_poll: now,
             closing_since: None,
+            launch_rx,
+            _instance: instance,
         }
     }
 
@@ -233,6 +250,16 @@ impl eframe::App for ExcaliburBrowserApp {
         self.process_cef_events(ctx);
         if self.finish_close(ctx) {
             return;
+        }
+        while let Ok(text) = self.launch_rx.try_recv() {
+            let url = if text.is_empty() {
+                self.config.home_url.clone()
+            } else {
+                normalize_url_or_search(&text, &self.config.search_template)
+            };
+            self.open_new_tab(ctx, url, false);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         self.run_housekeeping();
         // CEF's on_schedule_message_pump_work triggers immediate repaints when active;
