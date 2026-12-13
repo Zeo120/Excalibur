@@ -11,4 +11,4 @@ powershell -ExecutionPolicy Bypass -File .\windows\build-release.ps1
 
 The app is written to `<TargetDir>\release\excalibur.exe` (default `D:\dev\excalibur-t`).
 
-Windows-only code lives in each crate's `src/platform/windows.rs`.
+Windows-only code lives in `src/` here.
