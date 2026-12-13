@@ -4,9 +4,9 @@
 pub mod app;
 mod bootstrap;
 pub mod client;
-mod native;
+mod platform;
 mod runtime;
 
 pub use bootstrap::{bootstrap_cef, CefLibraryGuard, StartupOutcome};
-pub use client::{BrowserShortcut, CefEvent, ExcaliburClientHandle};
+pub use client::{BrowserShortcut, CefEvent, ExcaliburClientHandle, HostKey, HostKeyCode};
 pub use runtime::CefRuntime;

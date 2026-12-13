@@ -11,13 +11,12 @@ pub enum IconKind {
     Stop,
     Plus,
     Close,
-    Pin,
+    Minimize,
+    Maximize,
+    Restore,
     Lock,
-    StarOutline,
-    StarFilled,
     Shield,
     Sleep,
-    Bookmarks,
     History,
     Settings,
 }
@@ -54,7 +53,7 @@ pub fn icon_button_sized(
         let bg = if !enabled {
             Color32::TRANSPARENT
         } else if response.is_pointer_button_down_on() {
-            theme::ACCENT_SOFT
+            theme::BG_HOVER
         } else if selected {
             theme::BG_PILL
         } else if response.hovered() {
@@ -71,13 +70,11 @@ pub fn icon_button_sized(
             egui::StrokeKind::Inside,
         );
 
-        let color = if !enabled {
-            theme::TEXT_MUTED
-        } else if let Some(c) = tint_override {
+        let color = if let Some(c) = tint_override {
             c
-        } else if selected {
-            theme::ACCENT
-        } else if response.hovered() {
+        } else if !enabled {
+            theme::TEXT_MUTED
+        } else if selected || response.hovered() {
             theme::TEXT_PRIMARY
         } else {
             theme::TEXT_SECONDARY
@@ -167,28 +164,39 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, kind: IconKind, color: Co
             painter.line_segment([pos2(c.x - d, c.y - d), pos2(c.x + d, c.y + d)], stroke);
             painter.line_segment([pos2(c.x + d, c.y - d), pos2(c.x - d, c.y + d)], stroke);
         }
-        IconKind::Pin => {
-            painter.line_segment(
-                [
-                    pos2(c.x - r * 0.4, c.y - r * 0.75),
-                    pos2(c.x + r * 0.4, c.y - r * 0.75),
-                ],
+        IconKind::Minimize => {
+            let d = r * 0.75;
+            painter.line_segment([pos2(c.x - d, c.y), pos2(c.x + d, c.y)], stroke);
+        }
+        IconKind::Maximize => {
+            let d = r * 0.68;
+            painter.rect_stroke(
+                Rect::from_center_size(c, vec2(d * 2.0, d * 2.0)),
+                CornerRadius::same(1),
                 stroke,
+                egui::StrokeKind::Inside,
             );
-            painter.line_segment(
-                [pos2(c.x, c.y - r * 0.75), pos2(c.x, c.y + r * 0.1)],
-                stroke,
+        }
+        IconKind::Restore => {
+            let d = r * 0.62;
+            let front = Rect::from_center_size(
+                pos2(c.x + d * 0.25, c.y + d * 0.25),
+                vec2(d * 1.9, d * 1.9),
             );
-            painter.line_segment(
-                [
-                    pos2(c.x - r * 0.55, c.y + r * 0.1),
-                    pos2(c.x + r * 0.55, c.y + r * 0.1),
-                ],
+            painter.rect_stroke(
+                Rect::from_center_size(
+                    pos2(c.x - d * 0.25, c.y - d * 0.25),
+                    vec2(d * 1.5, d * 1.5),
+                ),
+                CornerRadius::same(1),
                 stroke,
+                egui::StrokeKind::Inside,
             );
-            painter.line_segment(
-                [pos2(c.x, c.y + r * 0.1), pos2(c.x, c.y + r * 0.85)],
+            painter.rect_stroke(
+                front,
+                CornerRadius::same(1),
                 stroke,
+                egui::StrokeKind::Inside,
             );
         }
         IconKind::Lock => {
@@ -206,20 +214,6 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, kind: IconKind, color: Co
                 })
                 .collect();
             painter.add(egui::Shape::line(arc, stroke));
-        }
-        IconKind::StarOutline | IconKind::StarFilled => {
-            let mut pts = Vec::with_capacity(10);
-            for i in 0..10 {
-                let rad = if i % 2 == 0 { r * 0.95 } else { r * 0.42 };
-                let angle = -std::f32::consts::FRAC_PI_2 + (i as f32) * std::f32::consts::PI / 5.0;
-                pts.push(pos2(c.x + rad * angle.cos(), c.y + rad * angle.sin()));
-            }
-            if matches!(kind, IconKind::StarFilled) {
-                painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
-            } else {
-                pts.push(pts[0]);
-                painter.add(egui::Shape::line(pts, stroke));
-            }
         }
         IconKind::Shield => {
             let top_y = c.y - r * 0.9;
@@ -255,21 +249,6 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, kind: IconKind, color: Co
                 })
                 .collect();
             painter.add(egui::Shape::line(inner, stroke));
-        }
-        IconKind::Bookmarks => {
-            let left = c.x - r * 0.6;
-            let right = c.x + r * 0.6;
-            let top = c.y - r * 0.85;
-            let bot = c.y + r * 0.85;
-            let pts = vec![
-                pos2(left, bot),
-                pos2(left, top),
-                pos2(right, top),
-                pos2(right, bot),
-                pos2(c.x, c.y + r * 0.3),
-                pos2(left, bot),
-            ];
-            painter.add(egui::Shape::line(pts, stroke));
         }
         IconKind::History => {
             painter.circle_stroke(c, r * 0.8, stroke);

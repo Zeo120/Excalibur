@@ -13,7 +13,7 @@ use excalibur_core::DomainBlocker;
 use raw_window_handle::RawWindowHandle;
 
 use crate::app::SharedAppState;
-use crate::{bootstrap::CefLibraryGuard, client, native::*, CefEvent, ExcaliburClientHandle};
+use crate::{bootstrap::CefLibraryGuard, client, platform::*, CefEvent, ExcaliburClientHandle};
 
 /// Controls CEF initialization, message pumping, and browser instances.
 pub struct CefRuntime {
@@ -26,6 +26,7 @@ pub struct CefRuntime {
     pub(crate) browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
     pub(crate) closing_browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
     pub(crate) shutdown_done: AtomicBool,
+    pub(crate) native_pump: NativePump,
 }
 
 impl CefRuntime {
@@ -43,20 +44,27 @@ impl CefRuntime {
         self.shared_state.is_context_ready()
     }
 
+    /// Records whether the host omnibox currently owns keyboard focus.
+    pub fn set_omnibox_focused(&self, focused: bool) {
+        self.shared_state.set_omnibox_focused(focused);
+    }
+
     /// Advances CEF's message loop work on the UI thread.
     pub fn pump_work(&self) {
         if !self.shutdown_done.load(Ordering::Acquire) {
+            self.native_pump.pump();
             do_message_loop_work();
         }
     }
 
     /// Drains pending CEF events without blocking.
-    pub fn poll_events(&self) -> Vec<CefEvent> {
-        let mut events = Vec::new();
-        while let Ok(ev) = self.event_rx.try_recv() {
-            events.push(ev);
-        }
-        events
+    pub fn poll_events(&self) -> impl Iterator<Item = CefEvent> + '_ {
+        self.event_rx.try_iter()
+    }
+
+    /// Returns the next pending CEF event, if any.
+    pub fn try_recv_event(&self) -> Result<CefEvent, std::sync::mpsc::TryRecvError> {
+        self.event_rx.try_recv()
     }
 
     /// Creates a child Chromium browser embedded inside `parent` at physical `bounds`.
@@ -74,13 +82,15 @@ impl CefRuntime {
             handle.clone(),
             self.blocker.clone(),
             self.event_tx.clone(),
+            self.shared_state.clone(),
         );
 
+        let (x, y, width, height) = child_bounds(parent_handle, bounds);
         let cef_rect = Rect {
-            x: bounds.0,
-            y: bounds.1,
-            width: bounds.2.max(1),
-            height: bounds.3.max(1),
+            x,
+            y,
+            width: width.max(1),
+            height: height.max(1),
         };
         let window_info = WindowInfo {
             runtime_style: cef::RuntimeStyle::ALLOY,

@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use cef::{rc::Rc, *};
 
-use super::{CefEvent, ClientContext};
+use super::{lower_host_into, CefEvent, ClientContext};
 
 wrap_request_handler! {
     pub struct ExcaliburRequestHandler {
         ctx: Arc<ClientContext>,
+        resource_handler: ResourceRequestHandler,
     }
 
     impl RequestHandler {
@@ -27,7 +28,7 @@ wrap_request_handler! {
             if is_main_nav {
                 return None;
             }
-            Some(ExcaliburResourceRequestHandler::new(self.ctx.clone()))
+            Some(self.resource_handler.clone())
         }
     }
 }
@@ -48,11 +49,24 @@ wrap_resource_request_handler! {
             let Some(request) = request else {
                 return ReturnValue::CONTINUE;
             };
-            let url = CefString::from(&request.url()).to_string();
-            if let Some(host) = self.ctx.blocker.should_block_url(&url) {
+            if !self.ctx.blocker.is_enabled() {
+                return ReturnValue::CONTINUE;
+            }
+            let url = request.url();
+            let Some(raw) = Option::<&cef::sys::_cef_string_utf16_t>::from(&url) else {
+                return ReturnValue::CONTINUE;
+            };
+            if raw.str_.is_null() || raw.length == 0 {
+                return ReturnValue::CONTINUE;
+            }
+            let units = unsafe { std::slice::from_raw_parts(raw.str_, raw.length) };
+            let mut host_buf = [0u8; 256];
+            let Some(host) = lower_host_into(units, &mut host_buf) else {
+                return ReturnValue::CONTINUE;
+            };
+            if self.ctx.blocker.matches_host(host) {
                 let _ = self.ctx.event_tx.send(CefEvent::RequestBlocked {
                     tab_id: self.ctx.tab_id,
-                    host,
                 });
                 return ReturnValue::CANCEL;
             }

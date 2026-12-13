@@ -1,24 +1,24 @@
-//! SQLite (WAL) persistence for bookmarks, browsing history and settings.
+//! SQLite (WAL) persistence for browsing history and settings.
 //!
 //! `Storage` owns the connection and schema; each record type lives in its own file.
 
-mod bookmarks;
 mod history;
 mod settings;
 
 use std::{
+    cell::Cell,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use rusqlite::Connection;
 
-pub use bookmarks::BookmarkEntry;
 pub use history::HistoryEntry;
 
-/// Lightweight SQLite WAL store for bookmarks, browsing history, and settings.
+/// Lightweight SQLite WAL store for browsing history and settings.
 pub struct Storage {
     conn: Connection,
+    history_inserts: Cell<u64>,
 }
 
 impl Storage {
@@ -36,7 +36,7 @@ impl Storage {
         }
         let conn =
             Connection::open(path).map_err(|e| format!("Failed to open SQLite database: {e}"))?;
-        let storage = Self { conn };
+        let storage = Self::with_conn(conn);
         storage.init_schema(true)?;
         Ok(storage)
     }
@@ -45,9 +45,16 @@ impl Storage {
     pub fn open_in_memory() -> Result<Self, String> {
         let conn = Connection::open_in_memory()
             .map_err(|e| format!("Failed to open in-memory SQLite: {e}"))?;
-        let storage = Self { conn };
+        let storage = Self::with_conn(conn);
         storage.init_schema(false)?;
         Ok(storage)
+    }
+
+    fn with_conn(conn: Connection) -> Self {
+        Self {
+            conn,
+            history_inserts: Cell::new(0),
+        }
     }
 
     fn init_schema(&self, enable_wal: bool) -> Result<(), String> {
@@ -58,13 +65,7 @@ impl Storage {
         }
         self.conn
             .execute_batch(
-                "CREATE TABLE IF NOT EXISTS bookmarks (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    url TEXT NOT NULL UNIQUE,
-                    title TEXT NOT NULL,
-                    created_at INTEGER NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS history (
+                "CREATE TABLE IF NOT EXISTS history (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     url TEXT NOT NULL,
                     title TEXT NOT NULL,
@@ -77,6 +78,23 @@ impl Storage {
                 );",
             )
             .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
+
+        // Older databases stored one row per visit: keep the newest row per URL before the
+        // unique index makes duplicates impossible.
+        self.conn
+            .execute_batch(
+                "DELETE FROM history WHERE id IN (
+                    SELECT id FROM (
+                        SELECT id,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY url ORDER BY visited_at DESC, id DESC
+                               ) AS rn
+                        FROM history
+                    ) WHERE rn > 1
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_history_url ON history(url);",
+            )
+            .map_err(|e| format!("Failed to migrate history table: {e}"))?;
         Ok(())
     }
 }
@@ -89,32 +107,8 @@ pub(super) fn unix_now() -> i64 {
 }
 
 fn default_db_path() -> PathBuf {
-    #[cfg(target_os = "windows")]
-    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
-        return PathBuf::from(local_app_data)
-            .join("Excalibur")
-            .join("excalibur.db");
+    if let Some(dir) = crate::platform::default_data_dir() {
+        return dir.join("excalibur.db");
     }
-
-    #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home)
-            .join("Library")
-            .join("Application Support")
-            .join("Excalibur")
-            .join("excalibur.db");
-    }
-
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
-        return PathBuf::from(xdg).join("excalibur").join("excalibur.db");
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home)
-            .join(".local")
-            .join("share")
-            .join("excalibur")
-            .join("excalibur.db");
-    }
-
     std::env::temp_dir().join("excalibur.db")
 }

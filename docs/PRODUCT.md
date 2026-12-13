@@ -24,6 +24,7 @@ Strict low-RAM Chromium: native Rust UI chrome (no secondary JS/Electron runtime
 - **Primary workflows**:
   - Multi-tab browsing (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, pin/unpin, middle-click close).
   - Omnibox URL entry and search normalization (`Ctrl+L`, default DuckDuckGo search template).
+  - New tabs open the home URL (default `https://duckduckgo.com/`, changeable in Settings).
   - Manual or automatic idle tab sleeping (`Sleep Idle`, tab context menu `Sleep Tab` / `Wake Tab`, inline restore card for sleeping tabs).
   - Built-in pre-network ad/tracker shield toggle (`DomainBlocker`) with live blocked-request counter.
   - Persistent SQLite bookmarks, browsing history, and settings (`Storage`).
@@ -35,7 +36,7 @@ Strict low-RAM Chromium: native Rust UI chrome (no secondary JS/Electron runtime
   - Live OS process-tree memory sampler (`excalibur-core::memory::sample_process_tree_memory`) reading Windows Toolhelp + `K32GetProcessMemoryInfo` (and `/proc` on Linux).
   - Built-in `DomainBlocker` canceling matched ad/tracker/telemetry subresource requests in `on_before_resource_load` while preserving top-level main-frame navigation.
   - SQLite persistence (`rusqlite`) for bookmarks, history, `renderer_process_limit`, `tab_sleep_timeout_secs`, `home_url`, `search_template`, and `ad_block_enabled`.
-  - Automated release packaging & intermediate artifact cleanup via `scripts/build-release.ps1`.
+  - Automated release packaging & intermediate artifact cleanup via `windows/build-release.ps1`.
 - **Technical constraints**:
   - Chromium background services, breakpad, sync, component updates, domain reliability, pings, speech API, and extensions are disabled at CEF startup (`--renderer-process-limit`).
   - No secondary webview or JS runtime for browser chrome.
@@ -50,7 +51,7 @@ Strict low-RAM Chromium: native Rust UI chrome (no secondary JS/Electron runtime
 ## Evidence on Hand
 
 - `README.md`: Documents the pivot from custom engine research to low-memory Rust + Chromium architecture.
-- `crates/excalibur-core`: 12 passing unit tests covering URL normalization, tab open/pin/sleep/wake lifecycle, `DomainBlocker`, SQLite storage CRUD/settings, and OS process-tree memory sampling.
+- `crates/excalibur-core`: 13 passing unit tests covering URL normalization, tab open/pin/sleep/wake lifecycle, `DomainBlocker`, SQLite storage CRUD/settings, and OS process-tree memory sampling.
 - Live release benchmark (`D:\dev\excalibur-t\release\excalibur.exe https://example.com`): `8.66` MB binary, 7 processes, `172.82` MB total private memory (`455.36` MB total working set).
 - Absence to preserve: No external user testimonials, telemetry dashboards, or cloud sync services exist; do not invent or add them.
 

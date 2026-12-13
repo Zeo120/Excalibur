@@ -1,4 +1,4 @@
-//! Omnibox navigation, bookmark toggle and ad-block toggle.
+//! Omnibox navigation and ad-block toggle.
 
 use super::*;
 
@@ -24,23 +24,6 @@ impl ExcaliburBrowserApp {
             self.runtime.navigate(active_id, &target);
         } else {
             self.last_bounds = None;
-        }
-    }
-
-    pub(super) fn toggle_bookmark_active(&mut self) {
-        let Some(tab) = self.tabs.active_tab() else {
-            return;
-        };
-        let url = tab.url.clone();
-        let title = tab.title.clone();
-        if self.storage.is_bookmarked(&url).unwrap_or(false) {
-            let _ = self.storage.remove_bookmark_by_url(&url);
-        } else {
-            let _ = self.storage.add_bookmark(&url, &title);
-        }
-        self.bookmark_cache_dirty = true;
-        if self.drawer.active == Some(ActiveDrawer::Bookmarks) {
-            self.drawer.refresh(&self.storage, &self.config);
         }
     }
 

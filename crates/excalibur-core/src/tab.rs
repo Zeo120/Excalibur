@@ -3,13 +3,14 @@
 use std::time::{Duration, Instant};
 
 /// Minimal tab state tracked by the host shell.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TabInfo {
     pub id: u64,
     pub url: String,
     pub title: String,
     pub pinned: bool,
     pub is_loading: bool,
+    pub load_progress: f32,
     pub is_sleeping: bool,
     pub blocked_count: u64,
     pub can_go_back: bool,
@@ -40,10 +41,11 @@ impl TabManager {
         let now = Instant::now();
         self.tabs.push(TabInfo {
             id,
-            title: url.clone(),
+            title: String::new(),
             url,
             pinned: false,
             is_loading: false,
+            load_progress: 0.0,
             is_sleeping: false,
             blocked_count: 0,
             can_go_back: false,
@@ -141,6 +143,25 @@ impl TabManager {
             .filter(|tab| Some(tab.id) != active_id && !tab.pinned && !tab.is_sleeping)
             .map(|tab| tab.id)
             .collect()
+    }
+
+    /// Counts non-active, unpinned, awake tabs without allocating.
+    pub fn idle_sleepable_count(&self) -> usize {
+        let active_id = self.active_tab_id();
+        self.tabs
+            .iter()
+            .filter(|tab| Some(tab.id) != active_id && !tab.pinned && !tab.is_sleeping)
+            .count()
+    }
+
+    /// Returns the least-recently-active tab that may be slept, if any.
+    pub fn least_recently_active_sleepable(&self) -> Option<u64> {
+        let active_id = self.active_tab_id();
+        self.tabs
+            .iter()
+            .filter(|tab| Some(tab.id) != active_id && !tab.pinned && !tab.is_sleeping)
+            .min_by_key(|tab| tab.last_active_at)
+            .map(|tab| tab.id)
     }
 
     /// Marks a tab as sleeping after its CEF browser has been closed to free RAM.
@@ -281,5 +302,32 @@ mod tests {
         assert!(mgr.select_tab(t2));
         assert!(!mgr.tab(t2).unwrap().is_sleeping);
         assert_eq!(mgr.idle_sleepable_ids(), vec![t3]);
+    }
+
+    #[test]
+    fn idle_sleepable_count_matches_ids_without_allocating() {
+        let mut mgr = TabManager::new();
+        let t1 = mgr.open_tab("https://a.example");
+        let t2 = mgr.open_tab("https://b.example");
+        let _t3 = mgr.open_tab("https://c.example");
+        mgr.toggle_pin(t1);
+        mgr.mark_sleeping(t2);
+
+        assert_eq!(mgr.idle_sleepable_count(), mgr.idle_sleepable_ids().len());
+        assert_eq!(mgr.idle_sleepable_count(), 0);
+
+        if let Some(tab) = mgr.tab_mut(t2) {
+            tab.is_sleeping = false;
+        }
+        assert_eq!(mgr.idle_sleepable_count(), 1);
+        assert_eq!(mgr.least_recently_active_sleepable(), Some(t2));
+    }
+
+    #[test]
+    fn open_tab_starts_with_empty_title() {
+        let mut mgr = TabManager::new();
+        mgr.open_tab("https://example.com");
+        assert_eq!(mgr.tabs()[0].title, "");
+        assert_eq!(mgr.tabs()[0].url, "https://example.com");
     }
 }

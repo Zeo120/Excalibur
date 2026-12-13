@@ -11,3 +11,6 @@ raw-window-handle.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11-dl = "2.21"

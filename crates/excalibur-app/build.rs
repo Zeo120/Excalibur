@@ -6,6 +6,12 @@ use std::{
 fn main() {
     println!("cargo::rerun-if-env-changed=CEF_PATH");
 
+    // libcef.so is copied next to the binary; let the loader find it there without
+    // LD_LIBRARY_PATH. Checked against the target, not the host, for cross builds.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo::rustc-link-arg-bins=-Wl,-rpath,$ORIGIN");
+    }
+
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     copy_runtime_if_needed();
 }

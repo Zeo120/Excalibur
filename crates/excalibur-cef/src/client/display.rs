@@ -1,6 +1,6 @@
 //! Title, address and favicon-URL changes for a tab.
 
-use std::sync::Arc;
+use std::sync::{atomic::Ordering, Arc};
 
 use cef::{rc::Rc, *};
 
@@ -62,7 +62,29 @@ wrap_display_handler! {
             };
             let url_cef = CefString::from(icon_url.as_str());
             let mut callback = ExcaliburDownloadImageCallback::new(self.ctx.clone());
-            host.download_image(Some(&url_cef), 1, 64, 0, Some(&mut callback));
+            host.download_image(Some(&url_cef), 1, 32, 0, Some(&mut callback));
+        }
+
+        fn on_loading_progress_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            progress: f64,
+        ) {
+            if self.ctx.handle.is_closing() {
+                return;
+            }
+            let progress = progress.clamp(0.0, 1.0) as f32;
+            let prev = f32::from_bits(self.ctx.last_progress_bits.load(Ordering::Relaxed));
+            if (progress - prev).abs() < 0.05 && !(progress == 1.0 && prev < 1.0) {
+                return;
+            }
+            self.ctx
+                .last_progress_bits
+                .store(progress.to_bits(), Ordering::Relaxed);
+            let _ = self.ctx.event_tx.send(CefEvent::LoadProgress {
+                tab_id: self.ctx.tab_id,
+                progress,
+            });
         }
 
         fn on_address_change(

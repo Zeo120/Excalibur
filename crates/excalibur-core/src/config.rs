@@ -3,7 +3,7 @@
 /// Runtime and memory-budget configuration for Excalibur.
 #[derive(Debug, Clone)]
 pub struct BrowserConfig {
-    /// Initial URL loaded in the first tab when no URL argument is supplied.
+    /// URL loaded in new tabs, and in the first tab when no URL argument is supplied.
     pub home_url: String,
     /// Search URL template containing `{query}` placeholder.
     pub search_template: String,
@@ -13,16 +13,19 @@ pub struct BrowserConfig {
     pub tab_sleep_timeout_secs: u64,
     /// Whether the built-in ad and tracker domain blocker is enabled.
     pub ad_block_enabled: bool,
+    /// Whether Chromium runs in low-end mode (smaller caches, less RAM).
+    pub low_end_mode: bool,
 }
 
 impl Default for BrowserConfig {
     fn default() -> Self {
         Self {
-            home_url: "https://example.com".to_owned(),
+            home_url: "https://duckduckgo.com/".to_owned(),
             search_template: "https://duckduckgo.com/?q={query}".to_owned(),
             renderer_process_limit: 4,
-            tab_sleep_timeout_secs: 600,
+            tab_sleep_timeout_secs: 300,
             ad_block_enabled: true,
+            low_end_mode: true,
         }
     }
 }

@@ -5,14 +5,11 @@ use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use cef::{
     api_hash, args::Args, execute_process, initialize, sys, CefString, ImplCommandLine, Settings,
 };
-use excalibur_core::{BrowserConfig, DomainBlocker};
+use excalibur_core::{default_cache_dir, BrowserConfig, DomainBlocker};
 
 use crate::app::{ExcaliburApp, SharedAppState};
 use crate::runtime::CefRuntime;
 
-#[cfg(target_os = "macos")]
-pub type CefLibraryGuard = cef::library_loader::LibraryLoader;
-#[cfg(not(target_os = "macos"))]
 pub struct CefLibraryGuard;
 
 /// Result of early process startup.
@@ -25,16 +22,6 @@ pub enum StartupOutcome {
 
 /// Initializes the CEF API, handles helper sub-processes, or boots the main browser process.
 pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
-    #[cfg(target_os = "macos")]
-    let library_guard = {
-        let exe = std::env::current_exe().map_err(|e| format!("current_exe failed: {e}"))?;
-        let loader = cef::library_loader::LibraryLoader::new(&exe, false);
-        if !loader.load() {
-            return Err("Failed to load Chromium Embedded Framework library".to_owned());
-        }
-        loader
-    };
-    #[cfg(not(target_os = "macos"))]
     let library_guard = CefLibraryGuard;
 
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
@@ -45,7 +32,7 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
     };
 
     let (event_tx, event_rx) = std::sync::mpsc::channel();
-    let shared_state = Arc::new(SharedAppState::new(config.clone(), event_tx.clone()));
+    let shared_state = Arc::new(SharedAppState::new(config, event_tx.clone()));
     let mut app = ExcaliburApp::new(shared_state.clone());
 
     let type_switch = CefString::from("type");
@@ -63,11 +50,13 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
         return Ok(StartupOutcome::SubprocessExited(sub_ret));
     }
 
-    let cache_dir =
-        std::env::temp_dir().join(format!("excalibur_cef_cache_{}", std::process::id()));
+    // Keep the fallback in its own subdirectory so the sweep can never touch unrelated temp dirs.
+    let cache_root = default_cache_dir().unwrap_or_else(|| std::env::temp_dir().join("excalibur"));
+    sweep_stale_run_dirs(&cache_root);
+    let cache_dir = cache_root.join(format!("run-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&cache_dir);
     let root_cache_path = CefString::from(cache_dir.to_string_lossy().as_ref());
-    let log_path = std::env::temp_dir().join("excalibur_cef.log");
+    let log_path = cache_root.join("excalibur_cef.log");
     let log_file = CefString::from(log_path.to_string_lossy().as_ref());
 
     let settings = Settings {
@@ -80,6 +69,8 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
         ..Default::default()
     };
 
+    crate::platform::before_initialize();
+
     let init_ok = initialize(
         Some(args.as_main_args()),
         Some(&settings),
@@ -89,8 +80,7 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
     if init_ok != 1 {
         let exit_code = cef::get_exit_code();
         let _ = std::fs::remove_dir_all(&cache_dir);
-        #[cfg(target_os = "windows")]
-        if exit_code == sys::cef_resultcode_t::CEF_RESULT_CODE_NORMAL_EXIT_AUTO_DE_ELEVATED as i32 {
+        if crate::platform::is_normal_subprocess_exit(exit_code) {
             return Ok(StartupOutcome::SubprocessExited(38));
         }
         return Err(format!("cef::initialize failed (exit_code={exit_code})"));
@@ -99,6 +89,7 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
     Ok(StartupOutcome::BrowserInitialized(CefRuntime {
         _library_guard: library_guard,
         cache_dir,
+        native_pump: crate::platform::NativePump::new(shared_state.clone()),
         shared_state,
         blocker: Arc::new(DomainBlocker::new(config.ad_block_enabled)),
         event_rx,
@@ -107,4 +98,54 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
         closing_browsers: Arc::new(Mutex::new(Vec::new())),
         shutdown_done: AtomicBool::new(false),
     }))
+}
+
+/// Removes cache directories left behind by crashed runs (`run-<pid>` with a dead PID).
+fn sweep_stale_run_dirs(root: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let pid = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("run-"))
+            .and_then(|pid| pid.parse::<u32>().ok());
+        if let Some(pid) = pid {
+            if !crate::platform::is_process_alive(pid) {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sweep_stale_run_dirs;
+
+    #[test]
+    fn stale_cache_sweep_removes_dead_pid_dirs_only() {
+        let root = std::env::temp_dir().join(format!(
+            "excalibur-cache-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let live = root.join(format!("run-{}", std::process::id()));
+        let dead = root.join("run-4294967294");
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::create_dir_all(&dead).unwrap();
+        std::fs::create_dir_all(root.join("run-not-a-pid")).unwrap();
+        std::fs::create_dir_all(root.join("unrelated")).unwrap();
+
+        sweep_stale_run_dirs(&root);
+
+        assert!(!dead.exists());
+        assert!(live.exists());
+        assert!(root.join("run-not-a-pid").exists());
+        assert!(root.join("unrelated").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

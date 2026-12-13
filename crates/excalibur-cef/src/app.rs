@@ -13,20 +13,32 @@ type WakeCallback = Arc<dyn Fn(i64) + Send + Sync>;
 
 /// Shared state accessed by CEF application and process handlers.
 pub struct SharedAppState {
-    config: BrowserConfig,
+    renderer_process_limit: u32,
+    low_end_mode: bool,
     context_ready: AtomicBool,
+    omnibox_focused: AtomicBool,
     wake_callback: Mutex<Option<WakeCallback>>,
     event_tx: Sender<CefEvent>,
 }
 
 impl SharedAppState {
-    pub fn new(config: BrowserConfig, event_tx: Sender<CefEvent>) -> Self {
+    pub fn new(config: &BrowserConfig, event_tx: Sender<CefEvent>) -> Self {
         Self {
-            config,
+            renderer_process_limit: config.renderer_process_limit,
+            low_end_mode: config.low_end_mode,
             context_ready: AtomicBool::new(false),
+            omnibox_focused: AtomicBool::new(false),
             wake_callback: Mutex::new(None),
             event_tx,
         }
+    }
+
+    pub fn set_omnibox_focused(&self, v: bool) {
+        self.omnibox_focused.store(v, Ordering::Relaxed);
+    }
+
+    pub(crate) fn omnibox_focused(&self) -> bool {
+        self.omnibox_focused.load(Ordering::Relaxed)
     }
 
     pub fn set_wake_callback(&self, cb: WakeCallback) {
@@ -45,7 +57,7 @@ impl SharedAppState {
         self.wake(0);
     }
 
-    fn wake(&self, delay_ms: i64) {
+    pub(crate) fn wake(&self, delay_ms: i64) {
         if let Ok(guard) = self.wake_callback.lock() {
             if let Some(cb) = guard.as_ref() {
                 cb(delay_ms);
@@ -88,11 +100,40 @@ wrap_app! {
                 "disable-speech-api",
                 "hide-crash-restore-bubble",
                 "noerrdialogs",
+                "disable-gpu-shader-disk-cache",
             ] {
                 command_line.append_switch(Some(&CefString::from(switch)));
             }
 
-            let limit = self.state.config.renderer_process_limit.to_string();
+            for (name, value) in [
+                ("disk-cache-size", "67108864"),
+                ("js-flags", "--optimize-for-size"),
+                (
+                    "disable-features",
+                    "SpareRendererForSitePerProcess,BackForwardCache",
+                ),
+            ] {
+                command_line.append_switch_with_value(
+                    Some(&CefString::from(name)),
+                    Some(&CefString::from(value)),
+                );
+            }
+            if self.state.low_end_mode {
+                command_line.append_switch(Some(&CefString::from("enable-low-end-device-mode")));
+            }
+
+            // Platform switches (e.g. the X11 ozone platform on Linux) Chromium must see.
+            for (name, value) in crate::platform::command_line_switches() {
+                match value {
+                    Some(value) => command_line.append_switch_with_value(
+                        Some(&CefString::from(*name)),
+                        Some(&CefString::from(*value)),
+                    ),
+                    None => command_line.append_switch(Some(&CefString::from(*name))),
+                }
+            }
+
+            let limit = self.state.renderer_process_limit.to_string();
             command_line.append_switch_with_value(
                 Some(&CefString::from("renderer-process-limit")),
                 Some(&CefString::from(limit.as_str())),

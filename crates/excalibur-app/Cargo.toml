@@ -16,3 +16,6 @@ excalibur-core = { path = "../excalibur-core" }
 raw-window-handle.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { workspace = true, features = ["x11"] }

@@ -121,7 +121,7 @@ Flat tonal hierarchy using `BG_SHELL` -> `BG_SURFACE` -> `BG_PILL` -> `BG_HOVER`
 
 ## Build & Release Packaging
 
-- [scripts/build-release.ps1](scripts/build-release.ps1) terminates any running `excalibur` binary, runs `cargo fmt`, `cargo clippy`, `cargo test --workspace`, and `cargo build --release -p excalibur-app`, then deletes intermediate `debug` / `release/build` / `release/incremental` / `release/examples` / PDB/D artifacts and `%TEMP%\excalibur_*` caches.
+- [windows/build-release.ps1](../windows/build-release.ps1) terminates any running `excalibur` binary, runs `cargo fmt`, `cargo clippy`, `cargo test --workspace`, and `cargo build --release -p excalibur-app`, then deletes intermediate `debug` / `release/build` / `release/incremental` / `release/examples` / PDB/D artifacts and `%TEMP%\excalibur_*` caches.
 
 ## Do's and Don'ts
 

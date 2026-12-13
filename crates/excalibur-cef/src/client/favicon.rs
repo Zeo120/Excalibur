@@ -42,14 +42,12 @@ wrap_download_image_callback! {
                 return;
             }
             let expected = w.saturating_mul(h).saturating_mul(4);
-            let size = bin.size();
-            if size < expected {
+            if bin.size() < expected {
                 return;
             }
-            let mut rgba = vec![0u8; size];
+            let mut rgba = vec![0u8; expected];
             let read = bin.data(Some(&mut rgba), 0);
-            rgba.truncate(expected.min(read));
-            if rgba.len() == expected {
+            if read == expected {
                 let _ = self.ctx.event_tx.send(CefEvent::FaviconUpdated {
                     tab_id: self.ctx.tab_id,
                     width: w,

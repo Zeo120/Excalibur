@@ -1,4 +1,4 @@
-use excalibur_core::{BookmarkEntry, BrowserConfig, HistoryEntry, Storage};
+use excalibur_core::{BrowserConfig, HistoryEntry, Storage};
 
 use crate::{
     icons::{icon_button, IconKind},
@@ -7,7 +7,6 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveDrawer {
-    Bookmarks,
     History,
     Settings,
 }
@@ -21,15 +20,15 @@ pub enum DrawerAction {
 pub struct DrawerState {
     pub active: Option<ActiveDrawer>,
     pub history_query: String,
-    pub bookmarks: Vec<BookmarkEntry>,
     pub history: Vec<HistoryEntry>,
+    history_typed_at: Option<std::time::Instant>,
     pub draft_home_url: String,
     pub draft_search_template: String,
     pub draft_renderer_limit: String,
     pub draft_sleep_secs: String,
     pub draft_ad_block: bool,
+    pub draft_low_end: bool,
     pub status_message: Option<(bool, String)>,
-    pub bookmarks_dirty: bool,
 }
 
 impl DrawerState {
@@ -37,21 +36,21 @@ impl DrawerState {
         Self {
             active: None,
             history_query: String::new(),
-            bookmarks: Vec::new(),
             history: Vec::new(),
+            history_typed_at: None,
             draft_home_url: config.home_url.clone(),
             draft_search_template: config.search_template.clone(),
             draft_renderer_limit: config.renderer_process_limit.to_string(),
             draft_sleep_secs: config.tab_sleep_timeout_secs.to_string(),
             draft_ad_block: config.ad_block_enabled,
+            draft_low_end: config.low_end_mode,
             status_message: None,
-            bookmarks_dirty: false,
         }
     }
 
     pub fn toggle(&mut self, target: ActiveDrawer, storage: &Storage, config: &BrowserConfig) {
         if self.active == Some(target) {
-            self.active = None;
+            self.close();
             return;
         }
         self.active = Some(target);
@@ -59,11 +58,14 @@ impl DrawerState {
         self.refresh(storage, config);
     }
 
+    fn close(&mut self) {
+        self.active = None;
+        self.history.clear();
+        self.history.shrink_to_fit();
+    }
+
     pub fn refresh(&mut self, storage: &Storage, config: &BrowserConfig) {
         match self.active {
-            Some(ActiveDrawer::Bookmarks) => {
-                self.bookmarks = storage.list_bookmarks().unwrap_or_default();
-            }
             Some(ActiveDrawer::History) => {
                 self.history = storage
                     .search_history(&self.history_query, 100)
@@ -75,12 +77,18 @@ impl DrawerState {
                 self.draft_renderer_limit = config.renderer_process_limit.to_string();
                 self.draft_sleep_secs = config.tab_sleep_timeout_secs.to_string();
                 self.draft_ad_block = config.ad_block_enabled;
+                self.draft_low_end = config.low_end_mode;
             }
             None => {}
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, storage: &Storage) -> Option<DrawerAction> {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        storage: &Storage,
+        status_hint: &mut Option<String>,
+    ) -> Option<DrawerAction> {
         let active = self.active?;
         let mut action = None;
 
@@ -95,7 +103,6 @@ impl DrawerState {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let heading = match active {
-                        ActiveDrawer::Bookmarks => "Bookmarks",
                         ActiveDrawer::History => "History",
                         ActiveDrawer::Settings => "Settings",
                     };
@@ -106,11 +113,10 @@ impl DrawerState {
                             .color(theme::TEXT_PRIMARY),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_button(ui, IconKind::Close, true, false, None)
-                            .on_hover_text("Close panel")
-                            .clicked()
-                        {
-                            self.active = None;
+                        let close = icon_button(ui, IconKind::Close, true, false, None);
+                        hint_to(status_hint, &close, "Close panel");
+                        if close.clicked() {
+                            self.close();
                         }
                     });
                 });
@@ -119,14 +125,11 @@ impl DrawerState {
                 ui.add_space(8.0);
 
                 match active {
-                    ActiveDrawer::Bookmarks => {
-                        action = self.show_bookmarks(ui, storage);
-                    }
                     ActiveDrawer::History => {
-                        action = self.show_history(ui, storage);
+                        action = self.show_history(ui, storage, status_hint);
                     }
                     ActiveDrawer::Settings => {
-                        action = self.show_settings(ui);
+                        action = self.show_settings(ui, status_hint);
                     }
                 }
             });
@@ -134,81 +137,12 @@ impl DrawerState {
         action
     }
 
-    fn show_bookmarks(&mut self, ui: &mut egui::Ui, storage: &Storage) -> Option<DrawerAction> {
-        let mut action = None;
-        let mut deleted_url = None;
-
-        if self.bookmarks.is_empty() {
-            ui.label(
-                egui::RichText::new(
-                    "No bookmarks saved yet. Click the star icon or press Ctrl+D on any page.",
-                )
-                .color(theme::TEXT_SECONDARY),
-            );
-            return None;
-        }
-
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for bm in &self.bookmarks {
-                let row_frame = egui::Frame::NONE
-                    .fill(theme::BG_PILL)
-                    .corner_radius(egui::CornerRadius::same(7))
-                    .inner_margin(egui::Margin::symmetric(8, 6));
-                row_frame.show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.set_max_width(206.0);
-                            if ui
-                                .selectable_label(false, truncate_text(&bm.title, 26))
-                                .on_hover_text(&bm.url)
-                                .clicked()
-                            {
-                                action = Some(DrawerAction::NavigateActive(bm.url.clone()));
-                            }
-                            if ui
-                                .add(
-                                    egui::Label::new(
-                                        egui::RichText::new(truncate_text(&bm.url, 32))
-                                            .size(11.0)
-                                            .color(theme::TEXT_SECONDARY),
-                                    )
-                                    .sense(egui::Sense::click()),
-                                )
-                                .on_hover_text(&bm.url)
-                                .clicked()
-                            {
-                                action = Some(DrawerAction::NavigateActive(bm.url.clone()));
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if icon_button(ui, IconKind::Close, true, false, None)
-                                .on_hover_text("Remove bookmark")
-                                .clicked()
-                            {
-                                deleted_url = Some(bm.url.clone());
-                            }
-                            if icon_button(ui, IconKind::Plus, true, false, None)
-                                .on_hover_text("Open in new tab")
-                                .clicked()
-                            {
-                                action = Some(DrawerAction::OpenNewTab(bm.url.clone()));
-                            }
-                        });
-                    });
-                });
-                ui.add_space(4.0);
-            }
-        });
-
-        if let Some(url) = deleted_url {
-            let _ = storage.remove_bookmark_by_url(&url);
-            self.bookmarks = storage.list_bookmarks().unwrap_or_default();
-            self.bookmarks_dirty = true;
-        }
-        action
-    }
-
-    fn show_history(&mut self, ui: &mut egui::Ui, storage: &Storage) -> Option<DrawerAction> {
+    fn show_history(
+        &mut self,
+        ui: &mut egui::Ui,
+        storage: &Storage,
+        status_hint: &mut Option<String>,
+    ) -> Option<DrawerAction> {
         let mut action = None;
         ui.horizontal(|ui| {
             let resp = ui.add(
@@ -217,15 +151,20 @@ impl DrawerState {
                     .hint_text("Filter history by URL or title"),
             );
             if resp.changed() {
+                self.history_typed_at = Some(std::time::Instant::now());
+            }
+            if self
+                .history_typed_at
+                .is_some_and(|at| at.elapsed() >= std::time::Duration::from_millis(250))
+            {
+                self.history_typed_at = None;
                 self.history = storage
                     .search_history(&self.history_query, 100)
                     .unwrap_or_default();
             }
-            if ui
-                .button("Clear")
-                .on_hover_text("Clear all browsing history")
-                .clicked()
-            {
+            let clear = ui.button("Clear");
+            hint_to(status_hint, &clear, "Clear all browsing history");
+            if clear.clicked() {
                 let _ = storage.clear_history();
                 self.history.clear();
             }
@@ -252,33 +191,28 @@ impl DrawerState {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.set_max_width(232.0);
-                            if ui
-                                .selectable_label(false, truncate_text(&item.title, 28))
-                                .on_hover_text(&item.url)
-                                .clicked()
-                            {
+                            let title = ui.selectable_label(false, truncate_text(&item.title, 28));
+                            hint_to(status_hint, &title, &item.url);
+                            if title.clicked() {
                                 action = Some(DrawerAction::NavigateActive(item.url.clone()));
                             }
-                            if ui
-                                .add(
-                                    egui::Label::new(
-                                        egui::RichText::new(truncate_text(&item.url, 36))
-                                            .size(11.0)
-                                            .color(theme::TEXT_SECONDARY),
-                                    )
-                                    .sense(egui::Sense::click()),
+                            let url = ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(truncate_text(&item.url, 36))
+                                        .size(11.0)
+                                        .color(theme::TEXT_SECONDARY),
                                 )
-                                .on_hover_text(&item.url)
-                                .clicked()
-                            {
+                                .sense(egui::Sense::click()),
+                            );
+                            hint_to(status_hint, &url, &item.url);
+                            if url.clicked() {
                                 action = Some(DrawerAction::NavigateActive(item.url.clone()));
                             }
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if icon_button(ui, IconKind::Plus, true, false, None)
-                                .on_hover_text("Open in new tab")
-                                .clicked()
-                            {
+                            let new_tab = icon_button(ui, IconKind::Plus, true, false, None);
+                            hint_to(status_hint, &new_tab, "Open in new tab");
+                            if new_tab.clicked() {
                                 action = Some(DrawerAction::OpenNewTab(item.url.clone()));
                             }
                         });
@@ -291,13 +225,21 @@ impl DrawerState {
         action
     }
 
-    fn show_settings(&mut self, ui: &mut egui::Ui) -> Option<DrawerAction> {
+    fn show_settings(
+        &mut self,
+        ui: &mut egui::Ui,
+        status_hint: &mut Option<String>,
+    ) -> Option<DrawerAction> {
         let mut action = None;
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.checkbox(
                 &mut self.draft_ad_block,
                 "Enable built-in ad and tracker blocker",
+            );
+            ui.checkbox(
+                &mut self.draft_low_end,
+                "Low-end mode (less RAM, restart needed)",
             );
             ui.add_space(8.0);
 
@@ -359,6 +301,7 @@ impl DrawerState {
                                 renderer_process_limit: limit.clamp(1, 32),
                                 tab_sleep_timeout_secs: sleep.max(30),
                                 ad_block_enabled: self.draft_ad_block,
+                                low_end_mode: self.draft_low_end,
                             };
                             self.status_message = Some((true, "Settings saved.".to_owned()));
                             action = Some(DrawerAction::SaveSettings(cfg));
@@ -380,17 +323,16 @@ impl DrawerState {
                     }
                 }
 
-                if ui
-                    .button("Reset Defaults")
-                    .on_hover_text("Restore default settings in form")
-                    .clicked()
-                {
+                let reset = ui.button("Reset Defaults");
+                hint_to(status_hint, &reset, "Restore default settings in form");
+                if reset.clicked() {
                     let defaults = BrowserConfig::default();
                     self.draft_home_url = defaults.home_url;
                     self.draft_search_template = defaults.search_template;
                     self.draft_renderer_limit = defaults.renderer_process_limit.to_string();
                     self.draft_sleep_secs = defaults.tab_sleep_timeout_secs.to_string();
                     self.draft_ad_block = defaults.ad_block_enabled;
+                    self.draft_low_end = defaults.low_end_mode;
                     self.status_message = Some((
                         true,
                         "Defaults loaded. Click Save Settings to apply.".to_owned(),
@@ -410,6 +352,13 @@ impl DrawerState {
         });
 
         action
+    }
+}
+
+/// Routes a hovered drawer widget's hint to the browser status line instead of a tooltip.
+fn hint_to(status_hint: &mut Option<String>, resp: &egui::Response, text: impl Into<String>) {
+    if resp.hovered() {
+        *status_hint = Some(text.into());
     }
 }
 

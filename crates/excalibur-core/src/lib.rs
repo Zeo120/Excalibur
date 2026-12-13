@@ -4,6 +4,7 @@
 pub mod blocker;
 pub mod config;
 pub mod memory;
+mod platform;
 pub mod storage;
 pub mod tab;
 pub mod url;
@@ -11,6 +12,7 @@ pub mod url;
 pub use blocker::DomainBlocker;
 pub use config::BrowserConfig;
 pub use memory::{sample_process_tree_memory, MemorySnapshot};
-pub use storage::{BookmarkEntry, HistoryEntry, Storage};
+pub use platform::default_cache_dir;
+pub use storage::{HistoryEntry, Storage};
 pub use tab::{TabInfo, TabManager};
 pub use url::normalize_url_or_search;

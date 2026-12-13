@@ -56,24 +56,11 @@ wrap_life_span_handler! {
         }
 
         fn do_close(&self, browser: Option<&mut Browser>) -> ::std::os::raw::c_int {
-            // Destroy only the embedded child view so closing or sleeping one tab
-            // never posts WM_CLOSE to the host window.
-            #[cfg(target_os = "windows")]
-            {
-                if let Some(hwnd) = browser.and_then(|b| b.host()).map(|h| h.window_handle().0) {
-                    if !hwnd.is_null() {
-                        unsafe {
-                            windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd as _);
-                        }
-                    }
-                }
-                1
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                let _ = browser;
-                0
-            }
+            // The platform closes only this tab's own native view, never the host window.
+            browser
+                .and_then(|b| b.host())
+                .is_none_or(|host| crate::platform::close_native_child(&host))
+                .into()
         }
 
         fn on_before_close(&self, _browser: Option<&mut Browser>) {

@@ -81,21 +81,18 @@ Data flow: CEF handlers in `excalibur-cef/src/client/` send `CefEvent`s over a c
 
 ## Building & Testing
 
-Run the helper script from PowerShell (sets up MSVC/CMake/Ninja/Windows SDK/CEF paths, runs checks, builds release, and cleans intermediate build artifacts):
+- **Linux:** `linux/install.sh` builds and installs the app with a desktop launcher. See [linux/README.md](linux/README.md).
+- **Windows:** `windows/build-release.ps1` sets up the toolchain, checks and builds. See [windows/README.md](windows/README.md).
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
-```
+Workspace checks on either system:
 
-Or run workspace checks manually:
-
-```powershell
+```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-The release runtime is emitted at `D:\dev\excalibur-t\release\excalibur.exe` (or `<CARGO_TARGET_DIR>\release\excalibur.exe`).
+Plans, design notes and the memory audit are in [docs/](docs/).
 
 ## License
 
