@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Excalibur
+GenericName=Web Browser
+Comment=Low-memory Chromium browser
+Exec=@PREFIX@/excalibur %u
+Path=@PREFIX@
+Icon=excalibur
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=excalibur

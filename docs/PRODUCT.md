@@ -36,7 +36,7 @@ Strict low-RAM Chromium: native Rust UI chrome (no secondary JS/Electron runtime
   - Live OS process-tree memory sampler (`excalibur-core::memory::sample_process_tree_memory`) reading Windows Toolhelp + `K32GetProcessMemoryInfo` (and `/proc` on Linux).
   - Built-in `DomainBlocker` canceling matched ad/tracker/telemetry subresource requests in `on_before_resource_load` while preserving top-level main-frame navigation.
   - SQLite persistence (`rusqlite`) for bookmarks, history, `renderer_process_limit`, `tab_sleep_timeout_secs`, `home_url`, `search_template`, and `ad_block_enabled`.
-  - Automated release packaging & intermediate artifact cleanup via `scripts/build-release.ps1`.
+  - Automated release packaging & intermediate artifact cleanup via `windows/build-release.ps1`.
 - **Technical constraints**:
   - Chromium background services, breakpad, sync, component updates, domain reliability, pings, speech API, and extensions are disabled at CEF startup (`--renderer-process-limit`).
   - No secondary webview or JS runtime for browser chrome.
