@@ -26,6 +26,7 @@ pub struct CefRuntime {
     pub(crate) browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
     pub(crate) closing_browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
     pub(crate) shutdown_done: AtomicBool,
+    pub(crate) native_pump: NativePump,
 }
 
 impl CefRuntime {
@@ -46,7 +47,7 @@ impl CefRuntime {
     /// Advances CEF's message loop work on the UI thread.
     pub fn pump_work(&self) {
         if !self.shutdown_done.load(Ordering::Acquire) {
-            pump_native_events();
+            self.native_pump.pump();
             do_message_loop_work();
         }
     }

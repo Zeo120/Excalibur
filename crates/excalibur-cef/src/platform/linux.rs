@@ -275,24 +275,146 @@ pub(crate) fn is_normal_subprocess_exit(_exit_code: i32) -> bool {
 /// The native event CEF passes alongside each key event (unused; only its type differs by OS).
 pub(crate) type OsEvent = cef::sys::XEvent;
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct PollFd {
+    fd: std::os::raw::c_int,
+    events: std::os::raw::c_short,
+    revents: std::os::raw::c_short,
+}
+
 #[link(name = "glib-2.0")]
 unsafe extern "C" {
-    fn g_main_context_iteration(
+    fn g_main_context_acquire(context: *mut std::ffi::c_void) -> std::os::raw::c_int;
+    fn g_main_context_release(context: *mut std::ffi::c_void);
+    fn g_main_context_prepare(
         context: *mut std::ffi::c_void,
-        may_block: std::os::raw::c_int,
+        priority: *mut std::os::raw::c_int,
+    ) -> std::os::raw::c_int;
+    fn g_main_context_query(
+        context: *mut std::ffi::c_void,
+        max_priority: std::os::raw::c_int,
+        timeout: *mut std::os::raw::c_int,
+        fds: *mut PollFd,
+        n_fds: std::os::raw::c_int,
+    ) -> std::os::raw::c_int;
+    fn g_main_context_check(
+        context: *mut std::ffi::c_void,
+        max_priority: std::os::raw::c_int,
+        fds: *mut PollFd,
+        n_fds: std::os::raw::c_int,
+    ) -> std::os::raw::c_int;
+    fn g_main_context_dispatch(context: *mut std::ffi::c_void);
+}
+
+unsafe extern "C" {
+    fn poll(
+        fds: *mut PollFd,
+        nfds: std::os::raw::c_ulong,
+        timeout: std::os::raw::c_int,
     ) -> std::os::raw::c_int;
 }
 
-/// Dispatches Chromium's pending native events (X input, ConfigureNotify) without blocking.
+/// What the UI thread hands the watcher after each pump: GLib's fds, and whether GLib
+/// already has work ready without waiting on any of them.
+struct Watch {
+    fds: Vec<PollFd>,
+    ready_now: bool,
+}
+
+/// Drives Chromium's native (X11) events.
 ///
-/// With `external_message_pump`, Chromium on Linux watches its X connection through GLib's
-/// default main context. Nothing in our winit loop iterates that context, so without this
-/// the page never sees clicks, keys or resizes.
-pub(crate) fn pump_native_events() {
-    // Bounded so a flood of events cannot stall a UI frame.
-    for _ in 0..64 {
-        if unsafe { g_main_context_iteration(std::ptr::null_mut(), 0) } == 0 {
-            break;
+/// With `external_message_pump`, Chromium on Linux reads its X connection through GLib's
+/// default main context, which nothing in our winit loop runs. [`NativePump::pump`] runs one
+/// non-blocking GLib iteration on the UI thread. A watcher thread then sleeps in `poll()` on
+/// GLib's fds and wakes the UI only when one becomes readable, so input over the page is
+/// handled at once and an idle browser costs no CPU.
+pub(crate) struct NativePump {
+    watch_tx: std::sync::mpsc::SyncSender<Watch>,
+}
+
+impl NativePump {
+    pub(crate) fn new(state: std::sync::Arc<crate::app::SharedAppState>) -> Self {
+        let (watch_tx, watch_rx) = std::sync::mpsc::sync_channel::<Watch>(1);
+        let spawned = std::thread::Builder::new()
+            .name("excalibur-x-watch".to_owned())
+            .stack_size(64 * 1024)
+            .spawn(move || {
+                // Ends when the runtime (the sender) is dropped.
+                for mut watch in watch_rx {
+                    if !watch.ready_now {
+                        let n = watch.fds.len() as std::os::raw::c_ulong;
+                        if unsafe { poll(watch.fds.as_mut_ptr(), n, -1) } < 0 {
+                            continue;
+                        }
+                    }
+                    state.wake(0);
+                }
+            });
+        if let Err(err) = spawned {
+            eprintln!("excalibur: X event watcher not started ({err}); input may lag");
+        }
+        Self { watch_tx }
+    }
+
+    /// One GLib iteration (prepare, query, poll with no wait, check, dispatch), then hands the
+    /// fds to the watcher. Runs on the UI thread before `do_message_loop_work`.
+    pub(crate) fn pump(&self) {
+        let ctx = std::ptr::null_mut();
+        let mut fds = vec![
+            PollFd {
+                fd: -1,
+                events: 0,
+                revents: 0
+            };
+            16
+        ];
+        unsafe {
+            if g_main_context_acquire(ctx) == 0 {
+                return;
+            }
+            let mut priority = 0;
+            g_main_context_prepare(ctx, &mut priority);
+            let mut timeout = 0;
+            let mut n = g_main_context_query(
+                ctx,
+                priority,
+                &mut timeout,
+                fds.as_mut_ptr(),
+                fds.len() as _,
+            );
+            if n as usize > fds.len() {
+                fds.resize(
+                    n as usize,
+                    PollFd {
+                        fd: -1,
+                        events: 0,
+                        revents: 0,
+                    },
+                );
+                n = g_main_context_query(
+                    ctx,
+                    priority,
+                    &mut timeout,
+                    fds.as_mut_ptr(),
+                    fds.len() as _,
+                );
+            }
+            fds.truncate(n.max(0) as usize);
+            poll(fds.as_mut_ptr(), fds.len() as _, 0);
+            if g_main_context_check(ctx, priority, fds.as_mut_ptr(), n) != 0 {
+                g_main_context_dispatch(ctx);
+            }
+            g_main_context_release(ctx);
+            for fd in &mut fds {
+                fd.revents = 0;
+            }
+            // timeout == 0 means a source (e.g. queued X events) is ready without fd activity.
+            // A full channel means the watcher already has a pending set; skipping is fine.
+            let _ = self.watch_tx.try_send(Watch {
+                fds,
+                ready_now: timeout == 0,
+            });
         }
     }
 }

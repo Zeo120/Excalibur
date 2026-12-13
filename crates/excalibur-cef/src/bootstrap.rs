@@ -87,6 +87,7 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
     Ok(StartupOutcome::BrowserInitialized(CefRuntime {
         _library_guard: library_guard,
         cache_dir,
+        native_pump: crate::platform::NativePump::new(shared_state.clone()),
         shared_state,
         blocker: Arc::new(DomainBlocker::new(config.ad_block_enabled)),
         event_rx,

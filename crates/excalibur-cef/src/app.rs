@@ -45,7 +45,7 @@ impl SharedAppState {
         self.wake(0);
     }
 
-    fn wake(&self, delay_ms: i64) {
+    pub(crate) fn wake(&self, delay_ms: i64) {
         if let Ok(guard) = self.wake_callback.lock() {
             if let Some(cb) = guard.as_ref() {
                 cb(delay_ms);
