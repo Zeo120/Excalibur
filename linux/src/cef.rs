@@ -37,6 +37,11 @@ fn content_container(
 
     for child in children(c, parent) {
         if has_name(c, child, CONTAINER_NAME) {
+            // A page is about to be created in it; it may have been hidden while the active
+            // tab slept.
+            unsafe {
+                (c.xlib.XMapWindow)(c.display, child);
+            }
             return Some(child);
         }
     }
@@ -243,13 +248,31 @@ pub(crate) fn set_native_child_visible(host: &cef::BrowserHost, visible: bool) {
     if window == 0 {
         return;
     }
+    let container = parent_of(c, window);
+    let is_container = container != 0 && has_name(c, container, CONTAINER_NAME);
     unsafe {
         if visible {
             (c.xlib.XMapWindow)(c.display, window);
+            if is_container {
+                (c.xlib.XMapWindow)(c.display, container);
+            }
         } else {
             (c.xlib.XUnmapWindow)(c.display, window);
+            // With no page left showing, hide the black container too, so the UI drawn
+            // behind it (such as the sleeping-tab card) is visible.
+            if is_container && !children(c, container).into_iter().any(|w| is_mapped(c, w)) {
+                (c.xlib.XUnmapWindow)(c.display, container);
+            }
         }
         (c.xlib.XFlush)(c.display);
+    }
+}
+
+fn is_mapped(c: &x11::Conn, window: std::os::raw::c_ulong) -> bool {
+    unsafe {
+        let mut attrs: x11_dl::xlib::XWindowAttributes = std::mem::zeroed();
+        (c.xlib.XGetWindowAttributes)(c.display, window, &mut attrs) != 0
+            && attrs.map_state != x11_dl::xlib::IsUnmapped
     }
 }
 

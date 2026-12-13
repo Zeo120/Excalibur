@@ -40,6 +40,10 @@ impl ExcaliburBrowserApp {
 
     pub(super) fn sleep_tab(&mut self, tab_id: u64) {
         let was_active = self.active_tab_id() == Some(tab_id);
+        if was_active {
+            // Hide the page first so the sleeping-tab card shows instead of a black area.
+            self.runtime.set_browser_visible(tab_id, false);
+        }
         self.runtime.close_browser(tab_id);
         self.tabs.mark_sleeping(tab_id);
         self.last_bounds = None;
@@ -75,6 +79,9 @@ impl ExcaliburBrowserApp {
             self.closed.push_back(url);
         }
         self.favicons.remove(&target_id);
+        if was_active {
+            self.runtime.set_browser_visible(target_id, false);
+        }
         self.runtime.close_browser(target_id);
 
         if let Some(new_active) = self.active_tab_id() {
