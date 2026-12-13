@@ -26,7 +26,7 @@ if [[ "${1:-}" != "--no-build" ]]; then
     cargo build --release --manifest-path "$ROOT/Cargo.toml" -p excalibur-app
 fi
 if [[ ! -f "$RELEASE/libcef.so" ]]; then
-    # On a clean build the runtime copy can run before CEF is unpacked; one more pass fixes it.
+    # cef-dll-sys copies the CEF runtime when its build script runs; one more pass fixes a miss.
     touch "$ROOT/crates/excalibur-app/build.rs"
     cargo build --release --manifest-path "$ROOT/Cargo.toml" -p excalibur-app
 fi
