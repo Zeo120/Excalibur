@@ -232,6 +232,7 @@ impl ExcaliburBrowserApp {
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.drawer.close();
             self.runtime.close_all_browsers();
             self.closing_since = Some(Instant::now());
         }

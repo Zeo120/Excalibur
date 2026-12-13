@@ -5,6 +5,9 @@ use super::*;
 impl ExcaliburBrowserApp {
     pub(super) fn open_new_tab(&mut self, ctx: &egui::Context, url: String, focus_omnibox: bool) {
         let prev_id = self.active_tab_id();
+        if let Some(id) = prev_id {
+            self.drawer.cancel_upload_for(id);
+        }
         let new_id = self.tabs.open_tab(url.clone());
         if let Some(prev) = prev_id {
             if prev != new_id {
@@ -29,6 +32,7 @@ impl ExcaliburBrowserApp {
             return;
         }
         if let Some(prev) = prev_id {
+            self.drawer.cancel_upload_for(prev);
             self.runtime.set_browser_visible(prev, false);
         }
         if self.runtime.has_browser(target_id) {
@@ -39,6 +43,7 @@ impl ExcaliburBrowserApp {
     }
 
     pub(super) fn sleep_tab(&mut self, tab_id: u64) {
+        self.drawer.cancel_upload_for(tab_id);
         let was_active = self.active_tab_id() == Some(tab_id);
         if was_active {
             // Hide the page first so the sleeping-tab card shows instead of a black area.
@@ -72,6 +77,7 @@ impl ExcaliburBrowserApp {
         if !self.tabs.close_tab(target_id) {
             return;
         }
+        self.drawer.cancel_upload_for(target_id);
         if let Some(url) = closed_url {
             if self.closed.len() >= 10 {
                 self.closed.pop_front();
@@ -157,6 +163,7 @@ impl ExcaliburBrowserApp {
         let all_ids: Vec<u64> = self.tabs.tabs().iter().map(|t| t.id).collect();
         for id in all_ids {
             if id != new_active_id {
+                self.drawer.cancel_upload_for(id);
                 self.runtime.set_browser_visible(id, false);
             }
         }

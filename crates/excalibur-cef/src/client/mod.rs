@@ -12,6 +12,7 @@ use excalibur_core::DomainBlocker;
 
 use crate::app::SharedAppState;
 
+pub mod dialog;
 mod display;
 mod download;
 mod favicon;
@@ -21,6 +22,7 @@ mod life_span;
 mod load;
 mod request;
 
+use dialog::{ExcaliburDialogHandler, FileDialogRequest};
 use display::ExcaliburDisplayHandler;
 use download::ExcaliburDownloadHandler;
 use focus::ExcaliburFocusHandler;
@@ -80,8 +82,12 @@ pub enum HostKey {
 }
 
 /// Events emitted from CEF callbacks to the host UI.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum CefEvent {
+    FileDialog {
+        tab_id: u64,
+        request: FileDialogRequest,
+    },
     ContextInitialized,
     BrowserCreated {
         tab_id: u64,
@@ -220,6 +226,10 @@ wrap_client! {
     }
 
     impl Client {
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            Some(ExcaliburDialogHandler::new(self.ctx.clone()))
+        }
+
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(ExcaliburDisplayHandler::new(self.ctx.clone()))
         }

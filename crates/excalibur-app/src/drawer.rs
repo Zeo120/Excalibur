@@ -1,3 +1,8 @@
+//! History, settings and file-upload drawers beside the native page view.
+
+use std::path::PathBuf;
+
+use excalibur_cef::client::dialog::FileDialogRequest;
 use excalibur_core::{BrowserConfig, HistoryEntry, Storage};
 
 use crate::{
@@ -9,6 +14,7 @@ use crate::{
 pub enum ActiveDrawer {
     History,
     Settings,
+    Upload,
 }
 
 pub enum DrawerAction {
@@ -18,6 +24,7 @@ pub enum DrawerAction {
 }
 
 pub struct DrawerState {
+    upload: Option<UploadPicker>,
     pub active: Option<ActiveDrawer>,
     pub history_query: String,
     pub history: Vec<HistoryEntry>,
@@ -34,6 +41,7 @@ pub struct DrawerState {
 impl DrawerState {
     pub fn new(config: &BrowserConfig) -> Self {
         Self {
+            upload: None,
             active: None,
             history_query: String::new(),
             history: Vec::new(),
@@ -53,12 +61,14 @@ impl DrawerState {
             self.close();
             return;
         }
+        self.close();
         self.active = Some(target);
         self.status_message = None;
         self.refresh(storage, config);
     }
 
-    fn close(&mut self) {
+    pub fn close(&mut self) {
+        self.upload = None;
         self.active = None;
         self.history.clear();
         self.history.shrink_to_fit();
@@ -79,7 +89,7 @@ impl DrawerState {
                 self.draft_ad_block = config.ad_block_enabled;
                 self.draft_low_end = config.low_end_mode;
             }
-            None => {}
+            Some(ActiveDrawer::Upload) | None => {}
         }
     }
 
@@ -105,6 +115,7 @@ impl DrawerState {
                     let heading = match active {
                         ActiveDrawer::History => "History",
                         ActiveDrawer::Settings => "Settings",
+                        ActiveDrawer::Upload => "Upload files",
                     };
                     ui.label(
                         egui::RichText::new(heading)
@@ -131,10 +142,45 @@ impl DrawerState {
                     ActiveDrawer::Settings => {
                         action = self.show_settings(ui, status_hint);
                     }
+                    ActiveDrawer::Upload => {
+                        if self.upload.as_mut().is_some_and(|picker| picker.show(ui)) {
+                            self.close();
+                        }
+                    }
                 }
             });
 
         action
+    }
+
+    pub fn open_upload(&mut self, tab_id: u64, url: String, request: FileDialogRequest) {
+        self.close();
+        let mut picker = UploadPicker {
+            tab_id,
+            url,
+            request,
+            directory: PathBuf::new(),
+            entries: Vec::new(),
+            selected: Vec::new(),
+            error: None,
+        };
+        if let Some(home) = std::env::home_dir().filter(|path| path.is_absolute()) {
+            picker.read_directory(home);
+        } else {
+            picker.error = Some("Home folder is unavailable.".into());
+        }
+        self.upload = Some(picker);
+        self.active = Some(ActiveDrawer::Upload);
+    }
+
+    pub fn cancel_upload_for(&mut self, tab_id: u64) {
+        if self
+            .upload
+            .as_ref()
+            .is_some_and(|picker| picker.tab_id == tab_id)
+        {
+            self.close();
+        }
     }
 
     fn show_history(
@@ -352,6 +398,127 @@ impl DrawerState {
         });
 
         action
+    }
+}
+
+struct UploadPicker {
+    tab_id: u64,
+    url: String,
+    request: FileDialogRequest,
+    directory: PathBuf,
+    entries: Vec<(PathBuf, bool)>,
+    selected: Vec<PathBuf>,
+    error: Option<String>,
+}
+
+impl UploadPicker {
+    fn read_directory(&mut self, directory: PathBuf) {
+        // shortcut: synchronous folder reads; move off-thread if large/network folders stall the UI.
+        let result = (|| -> std::io::Result<Vec<(PathBuf, bool)>> {
+            let mut entries = Vec::new();
+            for entry in std::fs::read_dir(&directory)? {
+                let path = entry?.path();
+                // Hidden files and folders (dotfiles) are left out to keep the list short.
+                if path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+                {
+                    continue;
+                }
+                let metadata = match path.metadata() {
+                    Ok(metadata) => metadata,
+                    Err(_) => continue,
+                };
+                if metadata.is_dir()
+                    || (metadata.is_file()
+                        && path.to_str().is_some()
+                        && self.request.accepts(&path))
+                {
+                    entries.push((path, metadata.is_dir()));
+                }
+            }
+            entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            Ok(entries)
+        })();
+        match result {
+            Ok(entries) => {
+                self.directory = directory;
+                self.entries = entries;
+                self.selected.clear();
+                self.error = None;
+            }
+            Err(error) => self.error = Some(format!("Cannot read folder: {error}")),
+        }
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.label(format!("Share with: {}", self.url));
+        ui.label(self.directory.display().to_string());
+        ui.label(if self.request.multiple {
+            "Select one or more files"
+        } else {
+            "Select one file"
+        });
+        if !self.request.filters.is_empty() {
+            ui.label(format!("Accepted: {}", self.request.filters.join(", ")));
+        }
+        let mut directory = None;
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(self.directory.parent().is_some(), egui::Button::new("Up"))
+                .clicked()
+            {
+                directory = self.directory.parent().map(PathBuf::from);
+            }
+            if ui.button("Refresh").clicked() && !self.directory.as_os_str().is_empty() {
+                directory = Some(self.directory.clone());
+            }
+        });
+        if let Some(error) = &self.error {
+            ui.colored_label(theme::STATUS_DANGER, error);
+        }
+        let mut done = false;
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!self.selected.is_empty(), egui::Button::new("Upload"))
+                .clicked()
+            {
+                match self.request.select(&self.selected) {
+                    Ok(()) => done = true,
+                    Err(error) => self.error = Some(error.into()),
+                }
+            }
+            if ui.button("Cancel").clicked() {
+                done = true;
+            }
+            ui.label(format!("{} selected", self.selected.len()));
+        });
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (path, is_dir) in &self.entries {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                if *is_dir {
+                    if ui.button(format!("[Folder] {name}")).clicked() {
+                        directory = Some(path.clone());
+                    }
+                } else {
+                    let selected = self.selected.contains(path);
+                    if ui.selectable_label(selected, name).clicked() {
+                        if selected {
+                            self.selected.retain(|item| item != path);
+                        } else {
+                            if !self.request.multiple {
+                                self.selected.clear();
+                            }
+                            self.selected.push(path.clone());
+                        }
+                    }
+                }
+            }
+        });
+        if let Some(directory) = directory {
+            self.read_directory(directory);
+        }
+        done
     }
 }
 
