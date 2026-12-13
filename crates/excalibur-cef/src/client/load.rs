@@ -22,7 +22,7 @@ wrap_load_handler! {
             if self.ctx.handle.is_closing() {
                 return;
             }
-            let _ = self.ctx.event_tx.send(CefEvent::LoadingStateChanged {
+            self.ctx.state.emit(CefEvent::LoadingStateChanged {
                 tab_id: self.ctx.tab_id,
                 is_loading: is_loading != 0,
                 can_go_back: can_go_back != 0,

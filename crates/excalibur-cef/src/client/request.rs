@@ -65,7 +65,7 @@ wrap_resource_request_handler! {
                 return ReturnValue::CONTINUE;
             };
             if self.ctx.blocker.matches_host(host) {
-                let _ = self.ctx.event_tx.send(CefEvent::RequestBlocked {
+                self.ctx.state.emit(CefEvent::RequestBlocked {
                     tab_id: self.ctx.tab_id,
                 });
                 return ReturnValue::CANCEL;

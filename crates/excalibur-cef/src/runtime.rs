@@ -57,7 +57,7 @@ impl CefRuntime {
 
     /// Advances CEF's message loop work on the UI thread.
     pub fn pump_work(&self) {
-        if !self.shutdown_done.load(Ordering::Acquire) {
+        if !self.shared_state.multi_threaded() && !self.shutdown_done.load(Ordering::Acquire) {
             self.native_pump.pump();
             do_message_loop_work();
         }
@@ -294,8 +294,10 @@ impl CefRuntime {
 
         for _ in 0..200 {
             // Chromium's X and IPC sources live on GLib; without them the closes never finish.
-            self.native_pump.pump();
-            do_message_loop_work();
+            if !self.shared_state.multi_threaded() {
+                self.native_pump.pump();
+                do_message_loop_work();
+            }
             let all_closed = handles.iter().all(|h| h.browser().is_none());
             if all_closed {
                 break;

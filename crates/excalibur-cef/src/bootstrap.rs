@@ -70,7 +70,8 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
     }
     let settings = Settings {
         no_sandbox: i32::from(!sandboxed),
-        external_message_pump: 1,
+        external_message_pump: i32::from(!shared_state.multi_threaded()),
+        multi_threaded_message_loop: i32::from(shared_state.multi_threaded()),
         persist_session_cookies: 0,
         root_cache_path,
         log_file,
