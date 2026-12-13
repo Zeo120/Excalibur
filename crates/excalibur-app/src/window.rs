@@ -17,6 +17,7 @@ pub fn run(
         viewport: egui::ViewportBuilder::default()
             .with_title("Excalibur")
             .with_inner_size([1200.0, 780.0])
+            .with_decorations(false)
             .with_min_inner_size([640.0, 420.0])
             .with_icon(egui::IconData {
                 // ZTL knot, silver on transparent; raw RGBA so no image decoder is needed.

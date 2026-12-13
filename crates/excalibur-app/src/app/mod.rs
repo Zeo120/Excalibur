@@ -213,6 +213,7 @@ impl eframe::App for ExcaliburBrowserApp {
         self.status_hint = None;
         self.process_cef_events(&ctx);
         self.handle_shortcuts(&ctx);
+        edge_resize_handles(&ctx);
         let refocus = ui.input(|i| i.pointer.any_pressed())
             || self.focus_omnibox_next_frame
             || self.focus_host_next_frame;
@@ -309,31 +310,14 @@ impl eframe::App for ExcaliburBrowserApp {
             }
         }
 
-        let inset_margin = egui::Margin {
-            left: if self.strip == StripMode::Hidden {
-                6
-            } else {
-                0
-            },
-            right: 6,
-            top: 0,
-            bottom: 6,
-        };
-
         egui::CentralPanel::no_frame()
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::BG_SHELL)
-                    .inner_margin(inset_margin),
-            )
+            .frame(egui::Frame::NONE.fill(theme::BG_SHELL))
             .show(ui, |ui| {
                 let outer_rect = ui.available_rect_before_wrap();
-                ui.painter().rect_stroke(
-                    outer_rect,
-                    egui::CornerRadius::same(6),
-                    egui::Stroke::new(1.0, theme::BORDER_HAIRLINE),
-                    egui::StrokeKind::Inside,
-                );
+                // CEF starts 1 pt in on the top/left so the chrome's hairline frame shows.
+                let page_rect =
+                    egui::Rect::from_min_max(outer_rect.min + egui::vec2(1.0, 1.0), outer_rect.max);
+                paint_page_frame(ui.painter(), outer_rect);
 
                 // Re-read after chrome/drawer mutations so waking or navigating a sleeping tab
                 // updates the central viewport within the same frame.
@@ -345,9 +329,8 @@ impl eframe::App for ExcaliburBrowserApp {
                     return;
                 };
                 if is_sleeping {
-                    let inner = outer_rect.shrink(1.0);
                     ui.painter()
-                        .rect_filled(inner, egui::CornerRadius::same(6), theme::BG_FIELD);
+                        .rect_filled(page_rect, egui::CornerRadius::ZERO, theme::BG_FIELD);
                     ui.centered_and_justified(|ui| {
                         let card = egui::Frame::NONE
                             .fill(theme::BG_SURFACE)
@@ -398,7 +381,7 @@ impl eframe::App for ExcaliburBrowserApp {
                     return;
                 }
 
-                let rect = outer_rect.shrink(1.0);
+                let rect = page_rect;
                 let ppp = ctx.pixels_per_point();
                 let bounds = (
                     (rect.min.x * ppp).round() as i32,
@@ -464,6 +447,65 @@ impl eframe::App for ExcaliburBrowserApp {
                     painter.galley(pos, galley, theme::TEXT_MUTED);
                 }
             }
+        }
+    }
+}
+
+/// One hairline along the page's top and left edges; the native page view covers the rest, so
+/// nothing drawn inside the page rect would be visible.
+fn paint_page_frame(painter: &egui::Painter, outer: egui::Rect) {
+    let stroke = egui::Stroke::new(1.0, theme::BORDER_HAIRLINE);
+    painter.hline(outer.x_range(), outer.top() + 0.5, stroke);
+    painter.vline(outer.left() + 0.5, outer.y_range(), stroke);
+}
+
+/// Resize handles for the undecorated window. Only the left and top edges belong to egui (the
+/// page's native view covers the right and bottom), so those edges and both top corners resize.
+fn edge_resize_handles(ctx: &egui::Context) {
+    use egui::{CursorIcon, ResizeDirection as D};
+    if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+        return;
+    }
+    let r = ctx.content_rect();
+    let e = 5.0;
+    let zones = [
+        (
+            egui::Rect::from_min_size(r.min, egui::vec2(e, e)),
+            D::NorthWest,
+            CursorIcon::ResizeNorthWest,
+        ),
+        (
+            egui::Rect::from_min_size(egui::pos2(r.right() - e, r.top()), egui::vec2(e, e)),
+            D::NorthEast,
+            CursorIcon::ResizeNorthEast,
+        ),
+        (
+            egui::Rect::from_min_max(
+                egui::pos2(r.left() + e, r.top()),
+                egui::pos2(r.right() - e, r.top() + e),
+            ),
+            D::North,
+            CursorIcon::ResizeVertical,
+        ),
+        (
+            egui::Rect::from_min_max(
+                egui::pos2(r.left(), r.top() + e),
+                egui::pos2(r.left() + e, r.bottom()),
+            ),
+            D::West,
+            CursorIcon::ResizeHorizontal,
+        ),
+    ];
+    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    for (rect, dir, cursor) in zones {
+        if rect.contains(pos) {
+            ctx.set_cursor_icon(cursor);
+            if ctx.input(|i| i.pointer.primary_pressed()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+            }
+            return;
         }
     }
 }

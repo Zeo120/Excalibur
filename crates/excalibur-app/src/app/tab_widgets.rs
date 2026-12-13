@@ -7,10 +7,12 @@ pub(crate) fn paint_favicon(
     center: egui::Pos2,
     size: f32,
     texture: &egui::TextureHandle,
+    tint: egui::Color32,
 ) {
     let rect = egui::Rect::from_center_size(center, egui::vec2(size, size));
     egui::Image::new((texture.id(), rect.size()))
         .corner_radius(egui::CornerRadius::same(3))
+        .tint(tint)
         .paint_at(ui, rect);
 }
 
@@ -32,20 +34,33 @@ pub(crate) fn render_tab_row(
 
     {
         let painter = ui.painter();
-        if is_active || hovered {
-            let bg = if is_active {
-                theme::BG_PILL
+        if with_label {
+            if is_active || hovered {
+                let bg = if is_active {
+                    theme::BG_PILL
+                } else {
+                    theme::BG_HOVER
+                };
+                painter.rect_filled(rect, egui::CornerRadius::same(6), bg);
+            }
+            if is_active {
+                let bar = egui::Rect::from_min_size(
+                    rect.left_top(),
+                    egui::vec2(theme::ACCENT_BAR_W, rect.height()),
+                );
+                painter.rect_filled(bar, egui::CornerRadius::same(2), theme::ACCENT);
+            }
+        } else {
+            let fill = if is_active {
+                Some(theme::BG_HOVER)
+            } else if hovered {
+                Some(theme::BG_PILL)
             } else {
-                theme::BG_HOVER
+                None
             };
-            painter.rect_filled(rect, egui::CornerRadius::same(6), bg);
-        }
-        if is_active {
-            let bar = egui::Rect::from_min_size(
-                rect.left_top(),
-                egui::vec2(theme::ACCENT_BAR_W, rect.height()),
-            );
-            painter.rect_filled(bar, egui::CornerRadius::same(2), theme::ACCENT);
+            if let Some(fill) = fill {
+                painter.circle_filled(rect.center(), rect.width().min(rect.height()) / 2.0, fill);
+            }
         }
 
         let icon_center = if with_label {
@@ -54,7 +69,17 @@ pub(crate) fn render_tab_row(
             rect.center()
         };
         match favicon {
-            Some(tex) if !tab.is_sleeping => paint_favicon(ui, icon_center, 16.0, tex),
+            Some(tex) => paint_favicon(
+                ui,
+                icon_center,
+                16.0,
+                tex,
+                if tab.is_sleeping {
+                    egui::Color32::from_white_alpha(102)
+                } else {
+                    egui::Color32::WHITE
+                },
+            ),
             _ => {
                 let letter = domain_monogram(&tab.url, &tab.title);
                 let color = if tab.is_sleeping {
@@ -75,11 +100,9 @@ pub(crate) fn render_tab_row(
         }
 
         let badge = egui::pos2(icon_center.x + 6.0, icon_center.y - 7.0);
-        if tab.is_sleeping {
-            painter.circle_filled(badge, 3.0, theme::STATUS_WARNING);
-        } else if tab.is_loading {
-            painter.circle_filled(badge, 3.0, theme::ACCENT);
-        } else if tab.pinned {
+        if tab.is_loading && !tab.is_sleeping {
+            painter.circle_filled(badge, 3.0, theme::TEXT_PRIMARY);
+        } else if tab.pinned && !tab.is_sleeping {
             painter.circle_filled(badge, 2.5, theme::TEXT_MUTED);
         }
     }

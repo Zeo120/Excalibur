@@ -2,7 +2,7 @@ use egui::{Color32, CornerRadius, Stroke};
 
 pub const BG_SHELL: Color32 = Color32::from_rgb(0, 0, 0);
 pub const BG_SURFACE: Color32 = Color32::from_rgb(12, 12, 14);
-pub const BG_PILL: Color32 = Color32::from_rgb(20, 20, 23);
+pub const BG_PILL: Color32 = Color32::from_rgb(28, 27, 34);
 pub const BG_HOVER: Color32 = Color32::from_rgb(30, 30, 35);
 pub const BG_FIELD: Color32 = Color32::from_rgb(0, 0, 0);
 
@@ -61,8 +61,8 @@ pub fn apply_theme(ctx: &egui::Context) {
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
     v.widgets.hovered.corner_radius = radius;
 
-    v.widgets.active.bg_fill = ACCENT_SOFT;
-    v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
+    v.widgets.active.bg_fill = BG_HOVER;
+    v.widgets.active.bg_stroke = Stroke::new(1.0, BORDER_HAIRLINE);
     v.widgets.active.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
     v.widgets.active.corner_radius = radius;
 

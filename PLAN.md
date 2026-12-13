@@ -194,3 +194,14 @@ Python X proxy) and look for CreateWindow with parent = eframe XID and its reply
 - Fixed: sleeping/closing a tab never ended its renderer on Linux (we destroyed CEF's X window
   from our own connection; CEF now closes it itself). Ctrl+W frees ~95 MB.
 - 3 tabs, Xvfb 1366×768: 646 MB PSS fresh (was 650), 492 MB after idle tabs sleep (was stuck).
+
+### Top bar rework + lag fix 2026-12-13 (REF.md)
+- Undecorated window: one flat 40 pt row (nav, quiet URL field, utilities, window buttons),
+  drag/double-click on empty row, resize from left/top edges and top corners. Round-icon tab
+  strip, hairline page frame, no orange URL outline.
+- Lag: a GLib source reported "ready" every iteration and the X watcher woke the UI each time,
+  so egui redrew ~170×/s while idle (main process ~50 % of a core on Xvfb). Watcher now backs
+  off 1→100 ms on repeated "ready" without fd activity; real fd activity wakes at once.
+  Idle ~22 frames/s, main CPU idle 50→19 %, scrolling 75→45 % (Xvfb, software GL).
+- Known: after `cargo clean`, the first build can miss copying libcef.so beside the binary
+  (build-script order race); `touch crates/excalibur-app/build.rs` and rebuild fixes it.

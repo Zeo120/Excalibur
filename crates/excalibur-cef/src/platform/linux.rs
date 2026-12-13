@@ -355,13 +355,23 @@ impl NativePump {
             .stack_size(64 * 1024)
             .spawn(move || {
                 // Ends when the runtime (the sender) is dropped.
+                // A GLib source can report "ready" on every iteration while having nothing to
+                // do; waking at once each time redrew the window ~170 times a second while
+                // idle. Real fd activity always wakes at once; repeated "ready" without fd
+                // activity backs off (1, 2, 4 … 100 ms) and resets on the first real event.
+                let mut backoff_ms: i32 = 0;
                 for mut watch in watch_rx {
-                    if !watch.ready_now {
-                        let n = watch.fds.len() as std::os::raw::c_ulong;
-                        if unsafe { poll(watch.fds.as_mut_ptr(), n, -1) } < 0 {
-                            continue;
-                        }
+                    let n = watch.fds.len() as std::os::raw::c_ulong;
+                    let wait = if watch.ready_now { backoff_ms } else { -1 };
+                    let ready = unsafe { poll(watch.fds.as_mut_ptr(), n, wait) };
+                    if ready < 0 {
+                        continue;
                     }
+                    backoff_ms = if watch.ready_now && ready == 0 {
+                        (backoff_ms * 2).clamp(1, 100)
+                    } else {
+                        0
+                    };
                     state.wake(0);
                 }
             });
