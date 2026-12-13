@@ -64,6 +64,8 @@ wrap_life_span_handler! {
         }
 
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            // Marked so prune_closed can tell a finished browser from one still being created.
+            self.ctx.handle.mark_closing();
             self.ctx.handle.set_browser(None);
             let _ = self.ctx.event_tx.send(CefEvent::BrowserClosed {
                 tab_id: self.ctx.tab_id,

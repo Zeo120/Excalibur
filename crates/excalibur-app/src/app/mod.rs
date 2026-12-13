@@ -105,6 +105,8 @@ pub struct ExcaliburBrowserApp {
     memory_result_rx: mpsc::Receiver<MemorySnapshot>,
     last_housekeeping: Instant,
     last_memory_poll: Instant,
+    /// Set when the window close was deferred so the tabs can close first.
+    closing_since: Option<Instant>,
 }
 
 impl ExcaliburBrowserApp {
@@ -173,6 +175,7 @@ impl ExcaliburBrowserApp {
             memory_result_rx,
             last_housekeeping: now,
             last_memory_poll: now,
+            closing_since: None,
         }
     }
 
@@ -199,9 +202,38 @@ impl ExcaliburBrowserApp {
     }
 }
 
+impl ExcaliburBrowserApp {
+    /// Closes the tabs while Chromium's message loop still runs, then lets the window close.
+    /// Closing them after the window is gone stalls for 2 s and trips a Chromium check.
+    fn finish_close(&mut self, ctx: &egui::Context) -> bool {
+        if self.closing_since.is_none() {
+            if !ctx.input(|i| i.viewport().close_requested()) || !self.runtime.any_browser_alive() {
+                return false;
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.runtime.close_all_browsers();
+            self.closing_since = Some(Instant::now());
+        }
+        let waited = self.closing_since.map_or(Duration::ZERO, |t| t.elapsed());
+        if !self.runtime.any_browser_alive() || waited > Duration::from_secs(2) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(10));
+        }
+        true
+    }
+}
+
 impl eframe::App for ExcaliburBrowserApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.runtime.pump_work();
+        // Read Chromium's events here rather than in ui(): eframe skips ui() while the window
+        // is minimized, and the queue would otherwise grow until it is restored.
+        self.process_cef_events(ctx);
+        if self.finish_close(ctx) {
+            return;
+        }
         self.run_housekeeping();
         // CEF's on_schedule_message_pump_work triggers immediate repaints when active;
         // 500ms keeps idle housekeeping/sleep checks alive without burning 30Hz wakeups.
@@ -211,7 +243,6 @@ impl eframe::App for ExcaliburBrowserApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.status_hint = None;
-        self.process_cef_events(&ctx);
         self.handle_shortcuts(&ctx);
         edge_resize_handles(&ctx);
         let refocus = ui.input(|i| i.pointer.any_pressed())
@@ -391,7 +422,12 @@ impl eframe::App for ExcaliburBrowserApp {
                 );
 
                 if !self.runtime.has_browser(tab_id) {
-                    if self.runtime.is_context_ready() && bounds.2 > 0 && bounds.3 > 0 {
+                    // While the window is closing, a closed tab must not get a new browser.
+                    if self.closing_since.is_none()
+                        && self.runtime.is_context_ready()
+                        && bounds.2 > 0
+                        && bounds.3 > 0
+                    {
                         if let Ok(window_handle) = frame.window_handle() {
                             match self.runtime.create_child_browser(
                                 tab_id,

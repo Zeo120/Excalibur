@@ -183,10 +183,37 @@ impl CefRuntime {
         }
     }
 
+    /// Starts closing every tab's browser, as the first step of closing the window.
+    pub fn close_all_browsers(&self) {
+        let ids: Vec<u64> = self
+            .browsers
+            .lock()
+            .map(|list| list.iter().map(ExcaliburClientHandle::tab_id).collect())
+            .unwrap_or_default();
+        for id in ids {
+            self.close_browser(id);
+        }
+    }
+
+    /// Whether any browser, live or closing, still exists.
+    pub fn any_browser_alive(&self) -> bool {
+        let live = self
+            .browsers
+            .lock()
+            .is_ok_and(|list| list.iter().any(|h| h.browser().is_some()));
+        live || self
+            .closing_browsers
+            .lock()
+            .is_ok_and(|list| list.iter().any(|h| h.browser().is_some()))
+    }
+
     /// Removes closed handles whose underlying CEF browser has already finished closing.
+    ///
+    /// A handle still waiting for its browser (a tab woken right after it slept) has no browser
+    /// yet either, so only handles that went through closing are dropped from the live list.
     pub fn prune_closed(&self, tab_id: u64) {
         if let Ok(mut list) = self.browsers.lock() {
-            list.retain(|h| h.tab_id() != tab_id || h.browser().is_some());
+            list.retain(|h| h.tab_id() != tab_id || !h.is_closing());
         }
         if let Ok(mut closing) = self.closing_browsers.lock() {
             closing.retain(|h| h.tab_id() != tab_id || h.browser().is_some());
@@ -260,6 +287,8 @@ impl CefRuntime {
         }
 
         for _ in 0..200 {
+            // Chromium's X and IPC sources live on GLib; without them the closes never finish.
+            self.native_pump.pump();
             do_message_loop_work();
             let all_closed = handles.iter().all(|h| h.browser().is_none());
             if all_closed {
