@@ -180,3 +180,10 @@ Python X proxy) and look for CreateWindow with parent = eframe XID and its reply
 - Window icon: ZTL knot (silver, transparent), assets/icon-128.rgba (raw RGBA, no decoder).
 - Tested on Xvfb: 1280×720, 1366×768, 1920×1080 at 1.25× and 1.5×, 2560×1440,
   3840×2160 at 2×, 683 px wide window. Scale follows Xft.dpi for both egui and Chromium.
+
+### Centred URL bar + memory audit 2026-12-13
+- Default toolbar: only the URL bar, centred (max 680 pt); nav and RAM controls appear while
+  the pointer is over the toolbar (no state). Spec: CENTER.md. Loading line fixed (CEF gives 0–1).
+- MEMORY_AUDIT.md: 25 cases, 3 tabs = 708 MB PSS (toolbar shows RSS 1.6 GB). Not implemented yet.
+- Known: on 4K with software rendering (Xvfb), typing right after Ctrl+T scrambled once in
+  three runs; never seen at normal sizes. Likely a key-path switch while the new tab is created.

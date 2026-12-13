@@ -19,6 +19,7 @@ pub const STATUS_WARNING: Color32 = Color32::from_rgb(235, 179, 71);
 pub const STATUS_DANGER: Color32 = Color32::from_rgb(239, 95, 95);
 
 pub const TOOLBAR_H: f32 = 40.0;
+pub const URL_BAR_MAX_W: f32 = 680.0;
 pub const STRIP_ICONS_W: f32 = 48.0;
 pub const STRIP_LABELS_W: f32 = 220.0;
 pub const STRIP_LABELS_MIN_WINDOW: f32 = 900.0;

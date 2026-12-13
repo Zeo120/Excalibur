@@ -75,7 +75,7 @@ wrap_display_handler! {
             }
             let _ = self.ctx.event_tx.send(CefEvent::LoadProgress {
                 tab_id: self.ctx.tab_id,
-                progress: (progress / 100.0).clamp(0.0, 1.0) as f32,
+                progress: progress.clamp(0.0, 1.0) as f32,
             });
         }
 

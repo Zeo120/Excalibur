@@ -284,7 +284,7 @@ impl ExcaliburBrowserApp {
         }
     }
 
-    /// Single 40 pt row: sidebar toggle, back, forward, reload, URL pill, utilities.
+    /// Single 40 pt row: URL pill centred, nav and utilities only while the toolbar is hovered.
     pub(super) fn show_toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -302,17 +302,40 @@ impl ExcaliburBrowserApp {
             .show_separator_line(false)
             .frame(frame)
             .show(ui, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    self.render_nav_controls(ui, snap, toolbar_w);
-                    ui.add_space(8.0);
+                let inner_w = ui.available_width();
+                let row_h = ui.available_height();
+                let hovered = ui.rect_contains_pointer(ui.max_rect());
+                let pill_w = (inner_w - 2.0 * 96.0).clamp(160.0, theme::URL_BAR_MAX_W);
+                let lead = ((inner_w - pill_w) / 2.0).max(0.0);
 
-                    let utilities_w = 120.0;
-                    let pill_w = (ui.available_width() - utilities_w).max(160.0);
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    // Leading gap is exactly the pill's offset, so nav controls never move it.
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(lead, row_h),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            // An empty slot would collapse to zero width and un-centre the pill.
+                            ui.set_min_width(lead);
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            if hovered {
+                                self.render_nav_controls(ui, snap, toolbar_w);
+                            }
+                        },
+                    );
+
                     pill_text_rect = self.render_url_pill(ui, pill_w, snap, chrome);
 
-                    ui.add_space(6.0);
-                    self.render_utility_controls(ui, snap, chrome, toolbar_w);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width().max(0.0), row_h),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            if hovered {
+                                self.render_utility_controls(ui, snap, chrome, toolbar_w);
+                            }
+                        },
+                    );
                 });
             });
 
