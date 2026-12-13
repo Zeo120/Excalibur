@@ -58,12 +58,13 @@ impl CefRuntime {
     }
 
     /// Drains pending CEF events without blocking.
-    pub fn poll_events(&self) -> Vec<CefEvent> {
-        let mut events = Vec::new();
-        while let Ok(ev) = self.event_rx.try_recv() {
-            events.push(ev);
-        }
-        events
+    pub fn poll_events(&self) -> impl Iterator<Item = CefEvent> + '_ {
+        self.event_rx.try_iter()
+    }
+
+    /// Returns the next pending CEF event, if any.
+    pub fn try_recv_event(&self) -> Result<CefEvent, std::sync::mpsc::TryRecvError> {
+        self.event_rx.try_recv()
     }
 
     /// Creates a child Chromium browser embedded inside `parent` at physical `bounds`.

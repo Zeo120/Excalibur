@@ -172,18 +172,11 @@ mod x11 {
     }
 }
 
-/// Destroys CEF's child X window for one tab. Used by `do_close` so closing a tab never
-/// closes the whole browser window.
-pub(crate) fn destroy_native_child(host: &cef::BrowserHost) {
-    let window = host.window_handle();
-    let Some(c) = x11::conn() else { return };
-    if window == 0 {
-        return;
-    }
-    unsafe {
-        (c.xlib.XDestroyWindow)(c.display, window);
-        (c.xlib.XFlush)(c.display);
-    }
+/// Lets CEF close a tab's view itself. On X11 CEF sends `WM_DELETE_WINDOW` to its own child
+/// window, which tears the browser down and ends its renderer. Destroying that window from our
+/// Xlib connection instead left the browser (and its renderer process) alive.
+pub(crate) fn close_native_child(_host: &cef::BrowserHost) -> bool {
+    false
 }
 
 /// Replaces Xlib's default error handlers, which exit the process. A tab closing while
@@ -286,6 +279,11 @@ pub(crate) fn command_line_switches() -> &'static [(&'static str, Option<&'stati
 
 pub(crate) fn is_normal_subprocess_exit(_exit_code: i32) -> bool {
     false
+}
+
+/// True while a process with `pid` exists.
+pub(crate) fn is_process_alive(pid: u32) -> bool {
+    std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
 /// The native event CEF passes alongside each key event (unused; only its type differs by OS).

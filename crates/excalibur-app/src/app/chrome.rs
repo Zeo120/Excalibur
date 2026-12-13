@@ -75,6 +75,12 @@ impl ExcaliburBrowserApp {
     ) -> Option<egui::Rect> {
         let has_focus = ui.ctx().memory(|m| m.has_focus(self.omnibox_id));
         let editing = has_focus || self.focus_omnibox_next_frame;
+        let (is_https, is_http) = self.tabs.active_tab().map_or((false, false), |tab| {
+            (
+                tab.url.starts_with("https://"),
+                tab.url.starts_with("http://"),
+            )
+        });
         let stroke = if has_focus {
             egui::Stroke::new(1.0, theme::ACCENT)
         } else {
@@ -108,9 +114,9 @@ impl ExcaliburBrowserApp {
 
                     let (lock_rect, lock_resp) =
                         ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::hover());
-                    let (lock_color, lock_tip) = if snap.current_url.starts_with("https://") {
+                    let (lock_color, lock_tip) = if is_https {
                         (theme::STATUS_SUCCESS, "Secure connection (HTTPS)")
-                    } else if snap.current_url.starts_with("http://") {
+                    } else if is_http {
                         (theme::STATUS_WARNING, "Not secure: this page uses HTTP")
                     } else {
                         (theme::TEXT_MUTED, "Browser page")
@@ -147,7 +153,10 @@ impl ExcaliburBrowserApp {
                             && ui.input(|i| i.key_pressed(egui::Key::Escape))
                         {
                             output.response.surrender_focus();
-                            self.omnibox_text = snap.current_url.clone();
+                            self.omnibox_text = self
+                                .tabs
+                                .active_tab()
+                                .map_or_else(String::new, |t| t.url.clone());
                             self.omnibox_wants_focus = false;
                         }
                         if output.response.lost_focus()
@@ -165,7 +174,8 @@ impl ExcaliburBrowserApp {
                         }
                     } else {
                         // Minimal URL: host in primary, the rest of the path in muted when it fits.
-                        let resp = render_page_url(ui, text_width, &snap.current_url);
+                        let url = self.tabs.active_tab().map_or("", |t| t.url.as_str());
+                        let resp = render_page_url(ui, text_width, url);
                         text_rect = Some(resp.rect);
                         if resp.clicked() {
                             self.focus_omnibox_next_frame = true;
@@ -249,30 +259,26 @@ impl ExcaliburBrowserApp {
         } else {
             theme::STATUS_SUCCESS
         };
-        let breakdown = format!(
-            "Host: {:.1} MB | Chromium ({} procs): {:.1} MB | Sleeping tabs: {}",
-            self.memory.host_mb,
-            self.memory.child_process_count,
-            self.memory.chromium_mb,
-            snap.sleeping_count
-        );
 
         if toolbar_w >= 760.0 {
-            let text = if self.memory.total_mb >= 1024.0 {
-                format!("RAM {:.1} GB", self.memory.total_mb / 1024.0)
-            } else {
-                format!("RAM {:.0} MB", self.memory.total_mb)
-            };
             let resp = ui.add(
                 egui::Label::new(
-                    egui::RichText::new(text)
+                    egui::RichText::new(self.memory_label.as_str())
                         .monospace()
                         .size(11.0)
                         .color(ram_color),
                 )
                 .selectable(false),
             );
-            self.hint(&resp, breakdown);
+            if resp.hovered() {
+                self.status_hint = Some(format!(
+                    "Host: {:.1} MB | Chromium ({} procs): {:.1} MB | Sleeping tabs: {}",
+                    self.memory.host_mb,
+                    self.memory.child_process_count,
+                    self.memory.chromium_mb,
+                    snap.sleeping_count
+                ));
+            }
         } else {
             let (dot_rect, resp) = ui.allocate_exact_size(
                 egui::vec2(theme::MEMORY_DOT, theme::MEMORY_DOT),
@@ -280,7 +286,15 @@ impl ExcaliburBrowserApp {
             );
             ui.painter()
                 .circle_filled(dot_rect.center(), theme::MEMORY_DOT / 2.0, ram_color);
-            self.hint(&resp, breakdown);
+            if resp.hovered() {
+                self.status_hint = Some(format!(
+                    "Host: {:.1} MB | Chromium ({} procs): {:.1} MB | Sleeping tabs: {}",
+                    self.memory.host_mb,
+                    self.memory.child_process_count,
+                    self.memory.chromium_mb,
+                    snap.sleeping_count
+                ));
+            }
         }
     }
 
@@ -481,7 +495,7 @@ impl ExcaliburBrowserApp {
     }
 }
 
-fn split_url_for_display(url: &str) -> (String, String) {
+fn split_url_for_display(url: &str) -> (&str, &str) {
     let without_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
     let without_www = without_scheme
         .strip_prefix("www.")
@@ -489,8 +503,7 @@ fn split_url_for_display(url: &str) -> (String, String) {
     let split = without_www
         .find(['/', '?', '#'])
         .unwrap_or(without_www.len());
-    let (host, rest) = without_www.split_at(split);
-    (host.to_owned(), rest.to_owned())
+    without_www.split_at(split)
 }
 
 /// Draws the unfocused omnibox text: host in primary, remainder in muted when it fits.
@@ -500,13 +513,13 @@ fn render_page_url(ui: &mut egui::Ui, width: f32, url: &str) -> egui::Response {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let (host, rest) = split_url_for_display(url);
     let painter = ui.painter().with_clip_rect(rect);
-    let host_galley = painter.layout_no_wrap(host, font.clone(), theme::TEXT_PRIMARY);
+    let host_galley = painter.layout_no_wrap(host.to_owned(), font.clone(), theme::TEXT_PRIMARY);
     let top = rect.center().y - host_galley.size().y / 2.0;
     let pos = egui::pos2(rect.left(), top);
     let host_w = host_galley.size().x;
     painter.galley(pos, host_galley, theme::TEXT_PRIMARY);
     if !rest.is_empty() {
-        let rest_galley = painter.layout_no_wrap(rest, font, theme::TEXT_MUTED);
+        let rest_galley = painter.layout_no_wrap(rest.to_owned(), font, theme::TEXT_MUTED);
         if pos.x + host_w + rest_galley.size().x <= rect.right() {
             painter.galley(
                 egui::pos2(pos.x + host_w, pos.y),

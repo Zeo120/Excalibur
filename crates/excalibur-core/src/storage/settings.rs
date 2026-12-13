@@ -43,6 +43,9 @@ impl Storage {
                 "ad_block_enabled" => {
                     cfg.ad_block_enabled = value != "false";
                 }
+                "low_end_mode" => {
+                    cfg.low_end_mode = value != "false";
+                }
                 _ => {}
             }
         }
@@ -69,6 +72,10 @@ impl Storage {
                 } else {
                     "false"
                 },
+            ),
+            (
+                "low_end_mode",
+                if config.low_end_mode { "true" } else { "false" },
             ),
         ];
         for (key, value) in pairs {
@@ -98,6 +105,7 @@ mod tests {
             renderer_process_limit: 6,
             tab_sleep_timeout_secs: 300,
             ad_block_enabled: false,
+            low_end_mode: false,
         };
         store.save_settings(&cfg).expect("save settings");
 
@@ -109,6 +117,7 @@ mod tests {
         assert_eq!(loaded.renderer_process_limit, 6);
         assert_eq!(loaded.tab_sleep_timeout_secs, 300);
         assert!(!loaded.ad_block_enabled);
+        assert!(!loaded.low_end_mode);
     }
 
     #[test]

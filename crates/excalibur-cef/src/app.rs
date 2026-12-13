@@ -13,7 +13,8 @@ type WakeCallback = Arc<dyn Fn(i64) + Send + Sync>;
 
 /// Shared state accessed by CEF application and process handlers.
 pub struct SharedAppState {
-    config: BrowserConfig,
+    renderer_process_limit: u32,
+    low_end_mode: bool,
     context_ready: AtomicBool,
     omnibox_focused: AtomicBool,
     wake_callback: Mutex<Option<WakeCallback>>,
@@ -21,9 +22,10 @@ pub struct SharedAppState {
 }
 
 impl SharedAppState {
-    pub fn new(config: BrowserConfig, event_tx: Sender<CefEvent>) -> Self {
+    pub fn new(config: &BrowserConfig, event_tx: Sender<CefEvent>) -> Self {
         Self {
-            config,
+            renderer_process_limit: config.renderer_process_limit,
+            low_end_mode: config.low_end_mode,
             context_ready: AtomicBool::new(false),
             omnibox_focused: AtomicBool::new(false),
             wake_callback: Mutex::new(None),
@@ -98,8 +100,26 @@ wrap_app! {
                 "disable-speech-api",
                 "hide-crash-restore-bubble",
                 "noerrdialogs",
+                "disable-gpu-shader-disk-cache",
             ] {
                 command_line.append_switch(Some(&CefString::from(switch)));
+            }
+
+            for (name, value) in [
+                ("disk-cache-size", "67108864"),
+                ("js-flags", "--optimize-for-size"),
+                (
+                    "disable-features",
+                    "SpareRendererForSitePerProcess,BackForwardCache",
+                ),
+            ] {
+                command_line.append_switch_with_value(
+                    Some(&CefString::from(name)),
+                    Some(&CefString::from(value)),
+                );
+            }
+            if self.state.low_end_mode {
+                command_line.append_switch(Some(&CefString::from("enable-low-end-device-mode")));
             }
 
             // Platform switches (e.g. the X11 ozone platform on Linux) Chromium must see.
@@ -113,7 +133,7 @@ wrap_app! {
                 }
             }
 
-            let limit = self.state.config.renderer_process_limit.to_string();
+            let limit = self.state.renderer_process_limit.to_string();
             command_line.append_switch_with_value(
                 Some(&CefString::from("renderer-process-limit")),
                 Some(&CefString::from(limit.as_str())),

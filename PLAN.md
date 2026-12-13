@@ -187,3 +187,10 @@ Python X proxy) and look for CreateWindow with parent = eframe XID and its reply
 - MEMORY_AUDIT.md: 25 cases, 3 tabs = 708 MB PSS (toolbar shows RSS 1.6 GB). Not implemented yet.
 - Known: on 4K with software rendering (Xvfb), typing right after Ctrl+T scrambled once in
   three runs; never seen at normal sizes. Likely a key-path switch while the new tab is created.
+
+### Memory pass 2026-12-13 (OPT.md)
+- Cases 1–8 and 10–25 of MEMORY_AUDIT.md done (9 skipped: security). Cache now in
+  ~/.cache/excalibur/run-<pid> (disk, not tmpfs), stale runs swept on start.
+- Fixed: sleeping/closing a tab never ended its renderer on Linux (we destroyed CEF's X window
+  from our own connection; CEF now closes it itself). Ctrl+W frees ~95 MB.
+- 3 tabs, Xvfb 1366×768: 646 MB PSS fresh (was 650), 492 MB after idle tabs sleep (was stuck).

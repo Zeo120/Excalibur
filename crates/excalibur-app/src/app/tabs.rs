@@ -100,15 +100,17 @@ impl ExcaliburBrowserApp {
             .map(|t| (t.url.clone(), t.title.clone()))
         {
             self.omnibox_text = url;
-            self.update_window_title(ctx, &title);
+            self.update_window_title(ctx, tab_id, &title);
         }
     }
 
-    pub(super) fn update_window_title(&mut self, ctx: &egui::Context, title: &str) {
-        let full = if title.trim().is_empty() {
+    pub(super) fn update_window_title(&mut self, ctx: &egui::Context, tab_id: u64, title: &str) {
+        let url = self.tabs.tab(tab_id).map_or("", |t| t.url.as_str());
+        let label = if title.trim().is_empty() { url } else { title };
+        let full = if label.trim().is_empty() {
             "Excalibur".to_owned()
         } else {
-            format!("{title} - Excalibur")
+            format!("{label} - Excalibur")
         };
         if full != self.last_window_title {
             self.last_window_title = full.clone();
@@ -118,7 +120,10 @@ impl ExcaliburBrowserApp {
 
     pub(super) fn run_housekeeping(&mut self) {
         while let Ok(snap) = self.memory_result_rx.try_recv() {
-            self.memory = snap;
+            if snap != self.memory {
+                self.memory = snap;
+                self.memory_label = format_ram_label(snap.total_mb);
+            }
         }
         if self.last_memory_poll.elapsed() >= Duration::from_secs(5) {
             self.last_memory_poll = Instant::now();
@@ -132,6 +137,12 @@ impl ExcaliburBrowserApp {
         let timeout = Duration::from_secs(self.config.tab_sleep_timeout_secs);
         for id in self.tabs.tabs_eligible_to_sleep(timeout) {
             self.sleep_tab(id);
+        }
+
+        if self.memory.system_available_pct < 15.0 {
+            if let Some(id) = self.tabs.least_recently_active_sleepable() {
+                self.sleep_tab(id);
+            }
         }
     }
 

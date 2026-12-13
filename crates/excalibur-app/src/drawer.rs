@@ -21,11 +21,13 @@ pub struct DrawerState {
     pub active: Option<ActiveDrawer>,
     pub history_query: String,
     pub history: Vec<HistoryEntry>,
+    history_typed_at: Option<std::time::Instant>,
     pub draft_home_url: String,
     pub draft_search_template: String,
     pub draft_renderer_limit: String,
     pub draft_sleep_secs: String,
     pub draft_ad_block: bool,
+    pub draft_low_end: bool,
     pub status_message: Option<(bool, String)>,
 }
 
@@ -35,23 +37,31 @@ impl DrawerState {
             active: None,
             history_query: String::new(),
             history: Vec::new(),
+            history_typed_at: None,
             draft_home_url: config.home_url.clone(),
             draft_search_template: config.search_template.clone(),
             draft_renderer_limit: config.renderer_process_limit.to_string(),
             draft_sleep_secs: config.tab_sleep_timeout_secs.to_string(),
             draft_ad_block: config.ad_block_enabled,
+            draft_low_end: config.low_end_mode,
             status_message: None,
         }
     }
 
     pub fn toggle(&mut self, target: ActiveDrawer, storage: &Storage, config: &BrowserConfig) {
         if self.active == Some(target) {
-            self.active = None;
+            self.close();
             return;
         }
         self.active = Some(target);
         self.status_message = None;
         self.refresh(storage, config);
+    }
+
+    fn close(&mut self) {
+        self.active = None;
+        self.history.clear();
+        self.history.shrink_to_fit();
     }
 
     pub fn refresh(&mut self, storage: &Storage, config: &BrowserConfig) {
@@ -67,6 +77,7 @@ impl DrawerState {
                 self.draft_renderer_limit = config.renderer_process_limit.to_string();
                 self.draft_sleep_secs = config.tab_sleep_timeout_secs.to_string();
                 self.draft_ad_block = config.ad_block_enabled;
+                self.draft_low_end = config.low_end_mode;
             }
             None => {}
         }
@@ -105,7 +116,7 @@ impl DrawerState {
                         let close = icon_button(ui, IconKind::Close, true, false, None);
                         hint_to(status_hint, &close, "Close panel");
                         if close.clicked() {
-                            self.active = None;
+                            self.close();
                         }
                     });
                 });
@@ -140,6 +151,13 @@ impl DrawerState {
                     .hint_text("Filter history by URL or title"),
             );
             if resp.changed() {
+                self.history_typed_at = Some(std::time::Instant::now());
+            }
+            if self
+                .history_typed_at
+                .is_some_and(|at| at.elapsed() >= std::time::Duration::from_millis(250))
+            {
+                self.history_typed_at = None;
                 self.history = storage
                     .search_history(&self.history_query, 100)
                     .unwrap_or_default();
@@ -219,6 +237,10 @@ impl DrawerState {
                 &mut self.draft_ad_block,
                 "Enable built-in ad and tracker blocker",
             );
+            ui.checkbox(
+                &mut self.draft_low_end,
+                "Low-end mode (less RAM, restart needed)",
+            );
             ui.add_space(8.0);
 
             ui.label(egui::RichText::new("Home URL").color(theme::TEXT_SECONDARY));
@@ -279,6 +301,7 @@ impl DrawerState {
                                 renderer_process_limit: limit.clamp(1, 32),
                                 tab_sleep_timeout_secs: sleep.max(30),
                                 ad_block_enabled: self.draft_ad_block,
+                                low_end_mode: self.draft_low_end,
                             };
                             self.status_message = Some((true, "Settings saved.".to_owned()));
                             action = Some(DrawerAction::SaveSettings(cfg));
@@ -309,6 +332,7 @@ impl DrawerState {
                     self.draft_renderer_limit = defaults.renderer_process_limit.to_string();
                     self.draft_sleep_secs = defaults.tab_sleep_timeout_secs.to_string();
                     self.draft_ad_block = defaults.ad_block_enabled;
+                    self.draft_low_end = defaults.low_end_mode;
                     self.status_message = Some((
                         true,
                         "Defaults loaded. Click Save Settings to apply.".to_owned(),

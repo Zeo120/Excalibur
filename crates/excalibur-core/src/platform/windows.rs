@@ -1,4 +1,4 @@
-//! Windows implementation of memory sampling and default data directory.
+//! Windows implementation of memory sampling and default data/cache directories.
 
 use std::path::PathBuf;
 
@@ -86,10 +86,29 @@ pub fn sample_process_tree_memory() -> MemorySnapshot {
         chromium_mb,
         total_mb: host_mb + chromium_mb,
         child_process_count: descendants.len(),
+        system_available_pct: system_available_pct(),
+    }
+}
+
+/// Available physical memory as a percentage, from `GlobalMemoryStatusEx`.
+fn system_available_pct() -> f32 {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        (100u32.saturating_sub(status.dwMemoryLoad)) as f32
+    } else {
+        100.0
     }
 }
 
 /// Returns `%LOCALAPPDATA%\Excalibur`.
 pub fn default_data_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Excalibur"))
+}
+
+/// Returns `%LOCALAPPDATA%\Excalibur\Cache`.
+pub fn default_cache_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Excalibur").join("Cache"))
 }

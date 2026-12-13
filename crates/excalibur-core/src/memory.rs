@@ -7,6 +7,8 @@ pub struct MemorySnapshot {
     pub chromium_mb: f64,
     pub total_mb: f64,
     pub child_process_count: usize,
+    /// Available system memory as a percentage of total (100.0 when unknown).
+    pub system_available_pct: f32,
 }
 
 pub use crate::platform::sample_process_tree_memory;

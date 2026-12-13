@@ -62,15 +62,16 @@ pub(crate) fn focus_native_parent(handle: RawWindowHandle) {
     }
 }
 
-/// Destroys CEF's child window for one tab. Used by `do_close` so closing a tab never
-/// closes the whole browser window.
-pub(crate) fn destroy_native_child(host: &cef::BrowserHost) {
+/// Destroys only this tab's child HWND, so the default close never sends `WM_CLOSE` to the
+/// host window. Returns true: the close is handled here.
+pub(crate) fn close_native_child(host: &cef::BrowserHost) -> bool {
     let hwnd = host.window_handle().0;
     if !hwnd.is_null() {
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd as _);
         }
     }
+    true
 }
 
 pub(crate) fn before_initialize() {}
@@ -82,6 +83,22 @@ pub(crate) fn command_line_switches() -> &'static [(&'static str, Option<&'stati
 
 pub(crate) fn is_normal_subprocess_exit(exit_code: i32) -> bool {
     exit_code == cef::sys::cef_resultcode_t::CEF_RESULT_CODE_NORMAL_EXIT_AUTO_DE_ELEVATED as i32
+}
+
+/// True while a process with `pid` exists and is queryable.
+pub(crate) fn is_process_alive(pid: u32) -> bool {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    };
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        CloseHandle(handle);
+        true
+    }
 }
 
 /// The native event CEF passes alongside each key event (unused; only its type differs by OS).

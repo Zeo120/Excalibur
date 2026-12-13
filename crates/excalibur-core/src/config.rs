@@ -13,6 +13,8 @@ pub struct BrowserConfig {
     pub tab_sleep_timeout_secs: u64,
     /// Whether the built-in ad and tracker domain blocker is enabled.
     pub ad_block_enabled: bool,
+    /// Whether Chromium runs in low-end mode (smaller caches, less RAM).
+    pub low_end_mode: bool,
 }
 
 impl Default for BrowserConfig {
@@ -21,8 +23,9 @@ impl Default for BrowserConfig {
             home_url: "https://duckduckgo.com/".to_owned(),
             search_template: "https://duckduckgo.com/?q={query}".to_owned(),
             renderer_process_limit: 4,
-            tab_sleep_timeout_secs: 600,
+            tab_sleep_timeout_secs: 300,
             ad_block_enabled: true,
+            low_end_mode: true,
         }
     }
 }

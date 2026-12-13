@@ -1,24 +1,24 @@
-//! SQLite (WAL) persistence for bookmarks, browsing history and settings.
+//! SQLite (WAL) persistence for browsing history and settings.
 //!
 //! `Storage` owns the connection and schema; each record type lives in its own file.
 
-mod bookmarks;
 mod history;
 mod settings;
 
 use std::{
+    cell::Cell,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use rusqlite::Connection;
 
-pub use bookmarks::BookmarkEntry;
 pub use history::HistoryEntry;
 
-/// Lightweight SQLite WAL store for bookmarks, browsing history, and settings.
+/// Lightweight SQLite WAL store for browsing history and settings.
 pub struct Storage {
     conn: Connection,
+    history_inserts: Cell<u64>,
 }
 
 impl Storage {
@@ -36,7 +36,7 @@ impl Storage {
         }
         let conn =
             Connection::open(path).map_err(|e| format!("Failed to open SQLite database: {e}"))?;
-        let storage = Self { conn };
+        let storage = Self::with_conn(conn);
         storage.init_schema(true)?;
         Ok(storage)
     }
@@ -45,9 +45,16 @@ impl Storage {
     pub fn open_in_memory() -> Result<Self, String> {
         let conn = Connection::open_in_memory()
             .map_err(|e| format!("Failed to open in-memory SQLite: {e}"))?;
-        let storage = Self { conn };
+        let storage = Self::with_conn(conn);
         storage.init_schema(false)?;
         Ok(storage)
+    }
+
+    fn with_conn(conn: Connection) -> Self {
+        Self {
+            conn,
+            history_inserts: Cell::new(0),
+        }
     }
 
     fn init_schema(&self, enable_wal: bool) -> Result<(), String> {
@@ -58,13 +65,7 @@ impl Storage {
         }
         self.conn
             .execute_batch(
-                "CREATE TABLE IF NOT EXISTS bookmarks (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    url TEXT NOT NULL UNIQUE,
-                    title TEXT NOT NULL,
-                    created_at INTEGER NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS history (
+                "CREATE TABLE IF NOT EXISTS history (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     url TEXT NOT NULL,
                     title TEXT NOT NULL,
@@ -77,6 +78,23 @@ impl Storage {
                 );",
             )
             .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
+
+        // Older databases stored one row per visit: keep the newest row per URL before the
+        // unique index makes duplicates impossible.
+        self.conn
+            .execute_batch(
+                "DELETE FROM history WHERE id IN (
+                    SELECT id FROM (
+                        SELECT id,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY url ORDER BY visited_at DESC, id DESC
+                               ) AS rn
+                        FROM history
+                    ) WHERE rn > 1
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_history_url ON history(url);",
+            )
+            .map_err(|e| format!("Failed to migrate history table: {e}"))?;
         Ok(())
     }
 }

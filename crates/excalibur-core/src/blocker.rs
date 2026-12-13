@@ -123,7 +123,8 @@ impl DomainBlocker {
         self.matches_host(&lower).then_some(lower)
     }
 
-    fn matches_host(&self, host: &str) -> bool {
+    /// Returns `true` when `host` is a blocked domain or a subdomain of one.
+    pub fn matches_host(&self, host: &str) -> bool {
         if self.domains.contains(host) {
             return true;
         }
@@ -197,5 +198,14 @@ mod tests {
             blocker.should_block_url("https://www.googletagmanager.com/gtm.js"),
             Some("www.googletagmanager.com".to_owned())
         );
+    }
+
+    #[test]
+    fn matches_host_accepts_exact_and_parent_domains() {
+        let blocker = DomainBlocker::new(true);
+        assert!(blocker.matches_host("doubleclick.net"));
+        assert!(blocker.matches_host("pixel.ads.doubleclick.net"));
+        assert!(!blocker.matches_host("notdoubleclick.net"));
+        assert!(!blocker.matches_host("example.com"));
     }
 }

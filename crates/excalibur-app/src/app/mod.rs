@@ -77,7 +77,6 @@ struct ActiveUiSnapshot {
     is_loading: bool,
     load_progress: f32,
     is_sleeping: bool,
-    current_url: String,
     tab_blocked: u64,
     idle_sleepable_count: usize,
     sleeping_count: usize,
@@ -101,6 +100,7 @@ pub struct ExcaliburBrowserApp {
     last_bounds: Option<(i32, i32, i32, i32)>,
     last_window_title: String,
     memory: MemorySnapshot,
+    memory_label: String,
     memory_trigger_tx: mpsc::Sender<()>,
     memory_result_rx: mpsc::Receiver<MemorySnapshot>,
     last_housekeeping: Instant,
@@ -136,6 +136,7 @@ impl ExcaliburBrowserApp {
         let bg_ctx = cc.egui_ctx.clone();
         std::thread::Builder::new()
             .name("excalibur-mem-sampler".to_owned())
+            .stack_size(128 * 1024)
             .spawn(move || {
                 while memory_trigger_rx.recv().is_ok() {
                     while memory_trigger_rx.try_recv().is_ok() {}
@@ -167,6 +168,7 @@ impl ExcaliburBrowserApp {
             last_bounds: None,
             last_window_title: "Excalibur".to_owned(),
             memory,
+            memory_label: format_ram_label(memory.total_mb),
             memory_trigger_tx,
             memory_result_rx,
             last_housekeeping: now,
@@ -229,21 +231,20 @@ impl eframe::App for ExcaliburBrowserApp {
             self.focus_host_next_frame = false;
         }
 
-        let (active_id, can_back, can_forward, is_loading, is_sleeping, current_url, tab_blocked) =
-            self.tabs
-                .active_tab()
-                .map(|t| {
-                    (
-                        Some(t.id),
-                        t.can_go_back,
-                        t.can_go_forward,
-                        t.is_loading,
-                        t.is_sleeping,
-                        t.url.clone(),
-                        t.blocked_count,
-                    )
-                })
-                .unwrap_or((None, false, false, false, false, String::new(), 0));
+        let (active_id, can_back, can_forward, is_loading, is_sleeping, tab_blocked) = self
+            .tabs
+            .active_tab()
+            .map(|t| {
+                (
+                    Some(t.id),
+                    t.can_go_back,
+                    t.can_go_forward,
+                    t.is_loading,
+                    t.is_sleeping,
+                    t.blocked_count,
+                )
+            })
+            .unwrap_or((None, false, false, false, false, 0));
         let load_progress = self.tabs.active_tab().map_or(0.0, |t| t.load_progress);
 
         let snap = ActiveUiSnapshot {
@@ -253,9 +254,8 @@ impl eframe::App for ExcaliburBrowserApp {
             is_loading,
             load_progress,
             is_sleeping,
-            current_url,
             tab_blocked,
-            idle_sleepable_count: self.tabs.idle_sleepable_ids().len(),
+            idle_sleepable_count: self.tabs.idle_sleepable_count(),
             sleeping_count: self.tabs.tabs().iter().filter(|t| t.is_sleeping).count(),
         };
 
@@ -465,5 +465,13 @@ impl eframe::App for ExcaliburBrowserApp {
                 }
             }
         }
+    }
+}
+
+fn format_ram_label(total_mb: f64) -> String {
+    if total_mb >= 1024.0 {
+        format!("RAM {:.1} GB", total_mb / 1024.0)
+    } else {
+        format!("RAM {:.0} MB", total_mb)
     }
 }

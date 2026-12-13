@@ -4,7 +4,7 @@ use super::*;
 
 impl ExcaliburBrowserApp {
     pub(super) fn process_cef_events(&mut self, ctx: &egui::Context) {
-        for event in self.runtime.poll_events() {
+        while let Ok(event) = self.runtime.try_recv_event() {
             let active_id = self.active_tab_id();
             let omnibox_focused =
                 ctx.memory(|m| m.has_focus(self.omnibox_id)) || self.focus_omnibox_next_frame;
@@ -36,7 +36,7 @@ impl ExcaliburBrowserApp {
                         tab.title = title.clone();
                     }
                     if Some(tab_id) == active_id {
-                        self.update_window_title(ctx, &title);
+                        self.update_window_title(ctx, tab_id, &title);
                     }
                     ctx.request_repaint();
                 }
@@ -114,7 +114,7 @@ impl ExcaliburBrowserApp {
                     }
                     ctx.request_repaint();
                 }
-                CefEvent::RequestBlocked { tab_id, .. } => {
+                CefEvent::RequestBlocked { tab_id } => {
                     self.tabs.increment_blocked(tab_id);
                     ctx.request_repaint();
                 }
