@@ -157,3 +157,10 @@ Python X proxy) and look for CreateWindow with parent = eframe XID and its reply
   Ctrl+T / Ctrl+W / last-tab close keep the app alive, closing exits all processes in 3 s.
 - Known gap: while the pointer is over the page, egui idles at its 500 ms tick, so Chromium's
   X events can wait up to 500 ms. Next: wake the UI loop when GLib's fds become readable.
+
+### UI pass 2026-12-13 (384f984)
+- Black (#000000) theme, 48 px icon tab strip, 40 px one-row toolbar, bookmarks UI removed.
+- Input wake: 2863ade (GLib fd watcher thread), idle main-process CPU 0.4 %.
+- Known: after Ctrl+T the omnibox draws as focused but X keyboard focus goes to the new page,
+  so typing lands in the page and the URL pill stops updating while it looks focused.
+- Known: with 2 tabs, one zygote outlived the window by ~10 s on close (it did exit).
