@@ -67,6 +67,8 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
         root_cache_path,
         log_file,
         log_severity: cef::LogSeverity::WARNING,
+        // Only the English locale pack is shipped.
+        locale: CefString::from("en-US"),
         ..Default::default()
     };
 

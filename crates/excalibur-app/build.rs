@@ -48,6 +48,9 @@ fn copy_runtime_if_needed() {
         });
 
     let Some(source_dir) = source_dir else {
+        // CEF is not unpacked yet on a clean build; a path that does not exist makes Cargo
+        // run this script again on the next build, which then copies the runtime.
+        println!("cargo::rerun-if-changed={}", build_dir.join(marker).display());
         return;
     };
 
@@ -55,6 +58,10 @@ fn copy_runtime_if_needed() {
         println!("cargo::warning=Failed to sync CEF runtime files: {err}");
     }
 }
+
+/// The one locale pack shipped (CEF's `locale` setting is pinned to it).
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+const LOCALE_PACK: &str = "en-US.pak";
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn sync_runtime_files(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -77,14 +84,10 @@ fn sync_runtime_files(src: &Path, dst: &Path) -> std::io::Result<()> {
     if locales_src.is_dir() {
         let locales_dst = dst.join("locales");
         fs::create_dir_all(&locales_dst)?;
-        for entry in fs::read_dir(locales_src)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.is_file() {
-                if let Some(name) = path.file_name() {
-                    copy_if_changed(&path, &locales_dst.join(name))?;
-                }
-            }
+        // English only: the other 219 packs add about 50 MB.
+        let path = locales_src.join(LOCALE_PACK);
+        if path.is_file() {
+            copy_if_changed(&path, &locales_dst.join(LOCALE_PACK))?;
         }
     }
 
