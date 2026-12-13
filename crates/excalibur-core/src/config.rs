@@ -23,7 +23,7 @@ impl Default for BrowserConfig {
             home_url: "https://duckduckgo.com/".to_owned(),
             search_template: "https://duckduckgo.com/?q={query}".to_owned(),
             renderer_process_limit: 4,
-            tab_sleep_timeout_secs: 300,
+            tab_sleep_timeout_secs: 1800,
             ad_block_enabled: true,
             low_end_mode: true,
         }
