@@ -1,4 +1,4 @@
-//! Stateless tab-strip widgets: icon tabs and the tab context menu.
+//! Stateless tab-strip widgets: tab rows and the tab context menu.
 
 use super::*;
 
@@ -14,62 +14,100 @@ pub(crate) fn paint_favicon(
         .paint_at(ui, rect);
 }
 
-/// One 32x32 tab in the icon strip: favicon (or the site's first letter), a ring when active,
-/// an accent dot while loading and a moon tint while asleep. Left click switches, middle click
-/// closes, right click opens the tab menu; hovering shows the title and URL.
-pub(crate) fn render_tab_icon(
+/// One 32 pt tall tab row (icon only or icon + title): accent bar when active, a moon/loading
+/// badge, left click switches, middle click closes, right click opens the tab menu when the
+/// strip is wide enough. Returns the status-line hint while hovered.
+pub(crate) fn render_tab_row(
     ui: &mut egui::Ui,
     tab: &TabInfo,
     favicon: Option<&egui::TextureHandle>,
     is_active: bool,
+    width: f32,
+    with_label: bool,
     actions: &mut TabActions,
-) {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::click());
-    let painter = ui.painter();
-    let bg = if is_active {
-        theme::BG_PILL
-    } else if resp.hovered() {
-        theme::BG_HOVER
-    } else {
-        theme::BG_SHELL
-    };
-    painter.circle_filled(rect.center(), 16.0, bg);
-    if is_active {
-        painter.circle_stroke(
-            rect.center(),
-            15.5,
-            egui::Stroke::new(1.0, theme::BORDER_STRONG),
-        );
-    }
+) -> Option<String> {
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(width, theme::TAB_ROW_H), egui::Sense::click());
+    let hovered = resp.hovered();
 
-    match favicon {
-        Some(tex) if !tab.is_sleeping => paint_favicon(ui, rect.center(), 16.0, tex),
-        _ => {
-            let letter = domain_monogram(&tab.url, &tab.title);
-            let color = if tab.is_sleeping {
-                theme::TEXT_MUTED
-            } else if is_active {
-                theme::TEXT_PRIMARY
+    {
+        let painter = ui.painter();
+        if is_active || hovered {
+            let bg = if is_active {
+                theme::BG_PILL
             } else {
-                theme::TEXT_SECONDARY
+                theme::BG_HOVER
             };
-            painter.text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                letter,
-                egui::FontId::proportional(13.0),
-                color,
+            painter.rect_filled(rect, egui::CornerRadius::same(6), bg);
+        }
+        if is_active {
+            let bar = egui::Rect::from_min_size(
+                rect.left_top(),
+                egui::vec2(theme::ACCENT_BAR_W, rect.height()),
             );
+            painter.rect_filled(bar, egui::CornerRadius::same(2), theme::ACCENT);
+        }
+
+        let icon_center = if with_label {
+            egui::pos2(rect.left() + theme::ACCENT_BAR_W + 10.0, rect.center().y)
+        } else {
+            rect.center()
+        };
+        match favicon {
+            Some(tex) if !tab.is_sleeping => paint_favicon(ui, icon_center, 16.0, tex),
+            _ => {
+                let letter = domain_monogram(&tab.url, &tab.title);
+                let color = if tab.is_sleeping {
+                    theme::TEXT_MUTED
+                } else if is_active {
+                    theme::TEXT_PRIMARY
+                } else {
+                    theme::TEXT_SECONDARY
+                };
+                painter.text(
+                    icon_center,
+                    egui::Align2::CENTER_CENTER,
+                    letter,
+                    egui::FontId::proportional(13.0),
+                    color,
+                );
+            }
+        }
+
+        let badge = egui::pos2(icon_center.x + 6.0, icon_center.y - 7.0);
+        if tab.is_sleeping {
+            painter.circle_filled(badge, 3.0, theme::STATUS_WARNING);
+        } else if tab.is_loading {
+            painter.circle_filled(badge, 3.0, theme::ACCENT);
+        } else if tab.pinned {
+            painter.circle_filled(badge, 2.5, theme::TEXT_MUTED);
         }
     }
 
-    let badge = egui::pos2(rect.max.x - 5.0, rect.min.y + 5.0);
-    if tab.is_sleeping {
-        painter.circle_filled(badge, 3.0, theme::STATUS_WARNING);
-    } else if tab.is_loading {
-        painter.circle_filled(badge, 3.0, theme::ACCENT);
-    } else if tab.pinned {
-        painter.circle_filled(badge, 2.5, theme::TEXT_MUTED);
+    if with_label {
+        let text_x = rect.left() + theme::ACCENT_BAR_W + 26.0;
+        let label_w = (rect.right() - 6.0 - text_x).max(1.0);
+        let title = if tab.title.is_empty() {
+            tab.url.clone()
+        } else {
+            tab.title.clone()
+        };
+        let color = if tab.is_sleeping {
+            theme::TEXT_MUTED
+        } else if is_active {
+            theme::TEXT_PRIMARY
+        } else {
+            theme::TEXT_SECONDARY
+        };
+        let galley = egui::WidgetText::from(egui::RichText::new(title).color(color).size(12.0))
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                label_w,
+                egui::FontSelection::Default,
+            );
+        let pos = egui::pos2(text_x, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(pos, galley, color);
     }
 
     if resp.clicked() {
@@ -78,20 +116,37 @@ pub(crate) fn render_tab_icon(
     if resp.middle_clicked() && !tab.pinned {
         actions.close = Some(tab.id);
     }
-    resp.context_menu(|ui| render_tab_context_menu(ui, tab, actions));
-    let title = if tab.title.is_empty() {
-        &tab.url
-    } else {
-        &tab.title
-    };
-    let _ = resp.on_hover_text(format!(
-        "{}\n{}",
-        truncate_text(title, 60),
-        truncate_text(&tab.url, 80)
-    ));
+    if with_label {
+        // The native page window clips anything drawn over it, so only open the menu when its
+        // 190 pt width fits inside the strip; otherwise the hover hint above serves as the hint.
+        let menu_fits = resp
+            .interact_pointer_pos()
+            .is_some_and(|pos| pos.x + 190.0 <= ui.max_rect().right());
+        if resp.context_menu_opened() || menu_fits {
+            resp.context_menu(|ui| render_tab_context_menu(ui, tab, actions));
+        }
+    } else if resp.secondary_clicked() {
+        // No room for a popup inside the 48 pt icon strip; use the status line instead.
+        return Some("Switch to Labels (Ctrl+\\) for the tab menu".to_owned());
+    }
+
+    if hovered {
+        let title = if tab.title.is_empty() {
+            &tab.url
+        } else {
+            &tab.title
+        };
+        return Some(format!(
+            "{} — {}",
+            truncate_text(title, 60),
+            truncate_text(&tab.url, 80)
+        ));
+    }
+    None
 }
 
 pub(crate) fn render_tab_context_menu(ui: &mut egui::Ui, tab: &TabInfo, actions: &mut TabActions) {
+    ui.set_max_width(190.0);
     let pin_label = if tab.pinned { "Unpin Tab" } else { "Pin Tab" };
     if ui.button(pin_label).clicked() {
         actions.pin = Some(tab.id);

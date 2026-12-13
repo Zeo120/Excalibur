@@ -169,3 +169,14 @@ Python X proxy) and look for CreateWindow with parent = eframe XID and its reply
   mouse button down) clears the flag. Paste (Ctrl+V) is not forwarded yet. Spec: FOCUS.md.
   Tested on a separate Xvfb display: Ctrl+T then typing, Enter, page click, typing in the page.
 - Known: with 2 tabs, one zygote outlived the window by ~10 s on close (it did exit).
+
+### UI pass 2 2026-12-13 (spec: UI.md)
+- Status line replaces tooltips (the native page window clips egui popups).
+- Tab strip modes Icons / Labels / Hidden (Ctrl+\); Labels needs ≥ 900 pt width.
+- Accent bar on the active tab, load-progress line, pinned group divider, minimal URL.
+- Shortcuts: Ctrl+1..9, Alt+Left/Right, Ctrl+Shift+T (last 10 URLs), Ctrl+V in the omnibox.
+- RAM readout "RAM x.x GB", responsive toolbar (760 / 560 pt breakpoints).
+- Omnibox keys take one path only: the active page keeps X focus and forwards keys to egui.
+- Window icon: ZTL knot (silver, transparent), assets/icon-128.rgba (raw RGBA, no decoder).
+- Tested on Xvfb: 1280×720, 1366×768, 1920×1080 at 1.25× and 1.5×, 2560×1440,
+  3840×2160 at 2×, 683 px wide window. Scale follows Xft.dpi for both egui and Chromium.

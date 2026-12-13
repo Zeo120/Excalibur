@@ -101,6 +101,7 @@ fn host_key_code(key_code: i32, ctrl: bool) -> Option<HostKeyCode> {
         0x2E => HostKeyCode::Delete,
         0x41 if ctrl => HostKeyCode::A,
         0x43 if ctrl => HostKeyCode::C,
+        0x56 if ctrl => HostKeyCode::Paste,
         0x58 if ctrl => HostKeyCode::X,
         0x5A if ctrl => HostKeyCode::Z,
         _ => return None,
@@ -110,6 +111,8 @@ fn host_key_code(key_code: i32, ctrl: bool) -> Option<HostKeyCode> {
 
 // Windows virtual-key codes used by browser shortcuts.
 const VK_TAB: i32 = 0x09;
+const VK_LEFT: i32 = 0x25;
+const VK_RIGHT: i32 = 0x27;
 const VK_H: i32 = 0x48;
 const VK_L: i32 = 0x4C;
 const VK_R: i32 = 0x52;
@@ -126,14 +129,23 @@ fn shortcut_for_key(key_code: i32, cmd: bool, alt: bool, shift: bool) -> Option<
     if key_code == VK_F5 {
         return Some(BrowserShortcut::Reload);
     }
-    if alt && !shift && key_code == VK_S {
-        return Some(BrowserShortcut::ToggleSidebar);
+    if alt && !shift {
+        return match key_code {
+            VK_S => Some(BrowserShortcut::ToggleSidebar),
+            VK_LEFT => Some(BrowserShortcut::Back),
+            VK_RIGHT => Some(BrowserShortcut::Forward),
+            _ => None,
+        };
     }
     if !cmd {
         return None;
     }
+    if (0x31..=0x39).contains(&key_code) {
+        return Some(BrowserShortcut::GoToTab((key_code - 0x30) as u8));
+    }
     match (key_code, shift) {
         (VK_T, false) => Some(BrowserShortcut::NewTab),
+        (VK_T, true) => Some(BrowserShortcut::ReopenClosedTab),
         (VK_W, false) => Some(BrowserShortcut::CloseTab),
         (VK_L, false) => Some(BrowserShortcut::FocusOmnibox),
         (VK_OEM_5_BACKSLASH, false) => Some(BrowserShortcut::ToggleSidebar),
@@ -171,12 +183,38 @@ mod tests {
     }
 
     #[test]
+    fn maps_number_back_forward_and_reopen_shortcuts() {
+        assert_eq!(
+            shortcut_for_key(0x31, true, false, false),
+            Some(BrowserShortcut::GoToTab(1))
+        );
+        assert_eq!(
+            shortcut_for_key(0x39, true, false, false),
+            Some(BrowserShortcut::GoToTab(9))
+        );
+        assert_eq!(
+            shortcut_for_key(VK_LEFT, false, true, false),
+            Some(BrowserShortcut::Back)
+        );
+        assert_eq!(
+            shortcut_for_key(VK_RIGHT, false, true, false),
+            Some(BrowserShortcut::Forward)
+        );
+        assert_eq!(
+            shortcut_for_key(VK_T, true, false, true),
+            Some(BrowserShortcut::ReopenClosedTab)
+        );
+    }
+
+    #[test]
     fn maps_host_keys_and_gates_letters_on_ctrl() {
         assert_eq!(host_key_code(0x08, false), Some(HostKeyCode::Backspace));
         assert_eq!(host_key_code(0x25, false), Some(HostKeyCode::Left));
         assert_eq!(host_key_code(0x0D, false), Some(HostKeyCode::Enter));
         assert_eq!(host_key_code(0x41, false), None);
         assert_eq!(host_key_code(0x41, true), Some(HostKeyCode::A));
+        assert_eq!(host_key_code(0x56, true), Some(HostKeyCode::Paste));
+        assert_eq!(host_key_code(0x56, false), None);
         assert_eq!(host_key_code(0x5A, true), Some(HostKeyCode::Z));
         assert_eq!(host_key_code(0x99, false), None);
     }

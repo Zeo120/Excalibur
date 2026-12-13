@@ -65,6 +65,20 @@ wrap_display_handler! {
             host.download_image(Some(&url_cef), 1, 64, 0, Some(&mut callback));
         }
 
+        fn on_loading_progress_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            progress: f64,
+        ) {
+            if self.ctx.handle.is_closing() {
+                return;
+            }
+            let _ = self.ctx.event_tx.send(CefEvent::LoadProgress {
+                tab_id: self.ctx.tab_id,
+                progress: (progress / 100.0).clamp(0.0, 1.0) as f32,
+            });
+        }
+
         fn on_address_change(
             &self,
             _browser: Option<&mut Browser>,

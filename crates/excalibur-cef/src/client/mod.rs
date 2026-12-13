@@ -38,6 +38,10 @@ pub enum BrowserShortcut {
     Reload,
     NextTab,
     PrevTab,
+    GoToTab(u8),
+    Back,
+    Forward,
+    ReopenClosedTab,
 }
 
 /// Keys the page would otherwise consume while the omnibox owns focus.
@@ -58,6 +62,7 @@ pub enum HostKeyCode {
     C,
     X,
     Z,
+    Paste,
 }
 
 /// One key event forwarded from CEF to the host UI.
@@ -98,6 +103,10 @@ pub enum CefEvent {
         is_loading: bool,
         can_go_back: bool,
         can_go_forward: bool,
+    },
+    LoadProgress {
+        tab_id: u64,
+        progress: f32,
     },
     RequestBlocked {
         tab_id: u64,

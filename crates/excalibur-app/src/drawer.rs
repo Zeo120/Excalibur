@@ -72,7 +72,12 @@ impl DrawerState {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, storage: &Storage) -> Option<DrawerAction> {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        storage: &Storage,
+        status_hint: &mut Option<String>,
+    ) -> Option<DrawerAction> {
         let active = self.active?;
         let mut action = None;
 
@@ -97,10 +102,9 @@ impl DrawerState {
                             .color(theme::TEXT_PRIMARY),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_button(ui, IconKind::Close, true, false, None)
-                            .on_hover_text("Close panel")
-                            .clicked()
-                        {
+                        let close = icon_button(ui, IconKind::Close, true, false, None);
+                        hint_to(status_hint, &close, "Close panel");
+                        if close.clicked() {
                             self.active = None;
                         }
                     });
@@ -111,10 +115,10 @@ impl DrawerState {
 
                 match active {
                     ActiveDrawer::History => {
-                        action = self.show_history(ui, storage);
+                        action = self.show_history(ui, storage, status_hint);
                     }
                     ActiveDrawer::Settings => {
-                        action = self.show_settings(ui);
+                        action = self.show_settings(ui, status_hint);
                     }
                 }
             });
@@ -122,7 +126,12 @@ impl DrawerState {
         action
     }
 
-    fn show_history(&mut self, ui: &mut egui::Ui, storage: &Storage) -> Option<DrawerAction> {
+    fn show_history(
+        &mut self,
+        ui: &mut egui::Ui,
+        storage: &Storage,
+        status_hint: &mut Option<String>,
+    ) -> Option<DrawerAction> {
         let mut action = None;
         ui.horizontal(|ui| {
             let resp = ui.add(
@@ -135,11 +144,9 @@ impl DrawerState {
                     .search_history(&self.history_query, 100)
                     .unwrap_or_default();
             }
-            if ui
-                .button("Clear")
-                .on_hover_text("Clear all browsing history")
-                .clicked()
-            {
+            let clear = ui.button("Clear");
+            hint_to(status_hint, &clear, "Clear all browsing history");
+            if clear.clicked() {
                 let _ = storage.clear_history();
                 self.history.clear();
             }
@@ -166,33 +173,28 @@ impl DrawerState {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.set_max_width(232.0);
-                            if ui
-                                .selectable_label(false, truncate_text(&item.title, 28))
-                                .on_hover_text(&item.url)
-                                .clicked()
-                            {
+                            let title = ui.selectable_label(false, truncate_text(&item.title, 28));
+                            hint_to(status_hint, &title, &item.url);
+                            if title.clicked() {
                                 action = Some(DrawerAction::NavigateActive(item.url.clone()));
                             }
-                            if ui
-                                .add(
-                                    egui::Label::new(
-                                        egui::RichText::new(truncate_text(&item.url, 36))
-                                            .size(11.0)
-                                            .color(theme::TEXT_SECONDARY),
-                                    )
-                                    .sense(egui::Sense::click()),
+                            let url = ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(truncate_text(&item.url, 36))
+                                        .size(11.0)
+                                        .color(theme::TEXT_SECONDARY),
                                 )
-                                .on_hover_text(&item.url)
-                                .clicked()
-                            {
+                                .sense(egui::Sense::click()),
+                            );
+                            hint_to(status_hint, &url, &item.url);
+                            if url.clicked() {
                                 action = Some(DrawerAction::NavigateActive(item.url.clone()));
                             }
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if icon_button(ui, IconKind::Plus, true, false, None)
-                                .on_hover_text("Open in new tab")
-                                .clicked()
-                            {
+                            let new_tab = icon_button(ui, IconKind::Plus, true, false, None);
+                            hint_to(status_hint, &new_tab, "Open in new tab");
+                            if new_tab.clicked() {
                                 action = Some(DrawerAction::OpenNewTab(item.url.clone()));
                             }
                         });
@@ -205,7 +207,11 @@ impl DrawerState {
         action
     }
 
-    fn show_settings(&mut self, ui: &mut egui::Ui) -> Option<DrawerAction> {
+    fn show_settings(
+        &mut self,
+        ui: &mut egui::Ui,
+        status_hint: &mut Option<String>,
+    ) -> Option<DrawerAction> {
         let mut action = None;
 
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -294,11 +300,9 @@ impl DrawerState {
                     }
                 }
 
-                if ui
-                    .button("Reset Defaults")
-                    .on_hover_text("Restore default settings in form")
-                    .clicked()
-                {
+                let reset = ui.button("Reset Defaults");
+                hint_to(status_hint, &reset, "Restore default settings in form");
+                if reset.clicked() {
                     let defaults = BrowserConfig::default();
                     self.draft_home_url = defaults.home_url;
                     self.draft_search_template = defaults.search_template;
@@ -324,6 +328,13 @@ impl DrawerState {
         });
 
         action
+    }
+}
+
+/// Routes a hovered drawer widget's hint to the browser status line instead of a tooltip.
+fn hint_to(status_hint: &mut Option<String>, resp: &egui::Response, text: impl Into<String>) {
+    if resp.hovered() {
+        *status_hint = Some(text.into());
     }
 }
 

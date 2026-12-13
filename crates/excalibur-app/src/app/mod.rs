@@ -10,7 +10,7 @@ mod tab_widgets;
 mod tabs;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     rc::Rc,
     sync::{mpsc, Arc},
     time::{Duration, Instant},
@@ -50,11 +50,32 @@ struct ChromeActions {
     trigger_sleep_idle: bool,
 }
 
+/// Chrome tab-strip presentation. Labels collapses to icons on narrow windows without changing
+/// the stored mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum StripMode {
+    #[default]
+    Icons,
+    Labels,
+    Hidden,
+}
+
+impl StripMode {
+    fn cycle(self) -> Self {
+        match self {
+            Self::Icons => Self::Labels,
+            Self::Labels => Self::Hidden,
+            Self::Hidden => Self::Icons,
+        }
+    }
+}
+
 struct ActiveUiSnapshot {
     active_id: Option<u64>,
     can_back: bool,
     can_forward: bool,
     is_loading: bool,
+    load_progress: f32,
     is_sleeping: bool,
     current_url: String,
     tab_blocked: u64,
@@ -74,7 +95,9 @@ pub struct ExcaliburBrowserApp {
     focus_omnibox_next_frame: bool,
     focus_host_next_frame: bool,
     omnibox_wants_focus: bool,
-    tab_strip_hidden: bool,
+    strip: StripMode,
+    status_hint: Option<String>,
+    closed: VecDeque<String>,
     last_bounds: Option<(i32, i32, i32, i32)>,
     last_window_title: String,
     memory: MemorySnapshot,
@@ -138,7 +161,9 @@ impl ExcaliburBrowserApp {
             focus_omnibox_next_frame: false,
             focus_host_next_frame: false,
             omnibox_wants_focus: false,
-            tab_strip_hidden: false,
+            strip: StripMode::default(),
+            status_hint: None,
+            closed: VecDeque::new(),
             last_bounds: None,
             last_window_title: "Excalibur".to_owned(),
             memory,
@@ -151,6 +176,24 @@ impl ExcaliburBrowserApp {
 
     fn active_tab_id(&self) -> Option<u64> {
         self.tabs.active_tab_id()
+    }
+
+    /// Routes a hovered widget's hint to the status line (the omnibox pill) instead of a tooltip,
+    /// which the native page window would clip.
+    fn hint(&mut self, resp: &egui::Response, text: impl Into<String>) {
+        if resp.hovered() {
+            self.status_hint = Some(text.into());
+        }
+    }
+
+    /// The mode the strip actually draws; Labels falls back to Icons on narrow windows.
+    fn effective_strip(&self, ctx: &egui::Context) -> StripMode {
+        match self.strip {
+            StripMode::Labels if ctx.content_rect().width() < theme::STRIP_LABELS_MIN_WINDOW => {
+                StripMode::Icons
+            }
+            mode => mode,
+        }
     }
 }
 
@@ -165,14 +208,23 @@ impl eframe::App for ExcaliburBrowserApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.status_hint = None;
         self.process_cef_events(&ctx);
         self.handle_shortcuts(&ctx);
-        if ui.input(|i| i.pointer.any_pressed())
+        let refocus = ui.input(|i| i.pointer.any_pressed())
             || self.focus_omnibox_next_frame
-            || self.focus_host_next_frame
-        {
-            if let Ok(window_handle) = frame.window_handle() {
-                self.runtime.focus_host_window(window_handle.as_raw());
+            || self.focus_host_next_frame;
+        // When the omnibox is about to own the keyboard, the active page keeps X focus (see
+        // below). Focusing the host first would open a gap where keys take the other path.
+        let omnibox_via_page = (self.focus_omnibox_next_frame || self.omnibox_wants_focus)
+            && self
+                .active_tab_id()
+                .is_some_and(|id| self.runtime.has_browser(id));
+        if refocus {
+            if !omnibox_via_page {
+                if let Ok(window_handle) = frame.window_handle() {
+                    self.runtime.focus_host_window(window_handle.as_raw());
+                }
             }
             self.focus_host_next_frame = false;
         }
@@ -192,12 +244,14 @@ impl eframe::App for ExcaliburBrowserApp {
                     )
                 })
                 .unwrap_or((None, false, false, false, false, String::new(), 0));
+        let load_progress = self.tabs.active_tab().map_or(0.0, |t| t.load_progress);
 
         let snap = ActiveUiSnapshot {
             active_id,
             can_back,
             can_forward,
             is_loading,
+            load_progress,
             is_sleeping,
             current_url,
             tab_blocked,
@@ -207,12 +261,23 @@ impl eframe::App for ExcaliburBrowserApp {
 
         let mut chrome = ChromeActions::default();
 
-        self.show_toolbar(ui, &snap, &mut chrome);
+        let pill_text_rect = self.show_toolbar(ui, &snap, &mut chrome);
         self.runtime.set_omnibox_focused(self.omnibox_wants_focus);
+        // Keys for the omnibox must arrive by one path only, or a fast typist sees them reordered:
+        // X sends keys to the page window under the pointer even while the host is focused. So
+        // the active page takes X focus and the keyboard handler forwards everything to egui.
+        if refocus && self.omnibox_wants_focus {
+            if let Some(id) = self
+                .active_tab_id()
+                .filter(|id| self.runtime.has_browser(*id))
+            {
+                self.runtime.focus_browser(id);
+            }
+        }
         if self.omnibox_wants_focus && !ctx.memory(|m| m.has_focus(self.omnibox_id)) {
             ctx.memory_mut(|m| m.request_focus(self.omnibox_id));
         }
-        if !self.tab_strip_hidden {
+        if self.strip != StripMode::Hidden {
             self.show_tab_strip(ui, &ctx, &snap);
         }
 
@@ -226,7 +291,7 @@ impl eframe::App for ExcaliburBrowserApp {
             self.navigate_omnibox();
         }
 
-        if let Some(action) = self.drawer.show(ui, &self.storage) {
+        if let Some(action) = self.drawer.show(ui, &self.storage, &mut self.status_hint) {
             match action {
                 DrawerAction::NavigateActive(url) => {
                     self.omnibox_text = url;
@@ -245,7 +310,11 @@ impl eframe::App for ExcaliburBrowserApp {
         }
 
         let inset_margin = egui::Margin {
-            left: if self.tab_strip_hidden { 6 } else { 0 },
+            left: if self.strip == StripMode::Hidden {
+                6
+            } else {
+                0
+            },
             right: 6,
             top: 0,
             bottom: 6,
@@ -349,10 +418,8 @@ impl eframe::App for ExcaliburBrowserApp {
                             ) {
                                 Ok(_) => {
                                     self.last_bounds = Some(bounds);
-                                    if ctx.memory(|m| m.has_focus(self.omnibox_id))
-                                        || self.focus_omnibox_next_frame
-                                    {
-                                        self.runtime.focus_host_window(window_handle.as_raw());
+                                    if self.omnibox_wants_focus {
+                                        self.runtime.focus_browser(tab_id);
                                     }
                                 }
                                 Err(err) => {
@@ -374,5 +441,29 @@ impl eframe::App for ExcaliburBrowserApp {
                     self.last_bounds = Some(bounds);
                 }
             });
+
+        // A hint from the strip or utilities is collected after the pill was drawn, so paint it
+        // over the pill's text area at the end of the frame instead of using a clipped tooltip.
+        if let Some(rect) = pill_text_rect {
+            if !ctx.memory(|m| m.has_focus(self.omnibox_id)) {
+                if let Some(hint) = self.status_hint.take() {
+                    let galley = egui::WidgetText::from(
+                        egui::RichText::new(hint)
+                            .size(12.0)
+                            .color(theme::TEXT_MUTED),
+                    )
+                    .into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Truncate),
+                        rect.width(),
+                        egui::FontSelection::Default,
+                    );
+                    let painter = ui.painter();
+                    painter.rect_filled(rect, egui::CornerRadius::same(4), theme::BG_PILL);
+                    let pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+                    painter.galley(pos, galley, theme::TEXT_MUTED);
+                }
+            }
+        }
     }
 }

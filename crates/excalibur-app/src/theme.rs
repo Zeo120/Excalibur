@@ -7,7 +7,6 @@ pub const BG_HOVER: Color32 = Color32::from_rgb(30, 30, 35);
 pub const BG_FIELD: Color32 = Color32::from_rgb(0, 0, 0);
 
 pub const BORDER_HAIRLINE: Color32 = Color32::from_rgb(28, 28, 32);
-pub const BORDER_STRONG: Color32 = Color32::from_rgb(52, 52, 60);
 
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(242, 242, 245);
 pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(161, 161, 174);
@@ -18,6 +17,15 @@ pub const ACCENT_SOFT: Color32 = Color32::from_rgb(56, 33, 25);
 pub const STATUS_SUCCESS: Color32 = Color32::from_rgb(74, 212, 146);
 pub const STATUS_WARNING: Color32 = Color32::from_rgb(235, 179, 71);
 pub const STATUS_DANGER: Color32 = Color32::from_rgb(239, 95, 95);
+
+pub const TOOLBAR_H: f32 = 40.0;
+pub const STRIP_ICONS_W: f32 = 48.0;
+pub const STRIP_LABELS_W: f32 = 220.0;
+pub const STRIP_LABELS_MIN_WINDOW: f32 = 900.0;
+pub const TAB_ROW_H: f32 = 32.0;
+pub const ACCENT_BAR_W: f32 = 3.0;
+pub const PROGRESS_LINE_H: f32 = 2.0;
+pub const MEMORY_DOT: f32 = 8.0;
 
 pub fn apply_theme(ctx: &egui::Context) {
     crate::platform::install_system_fonts(ctx);

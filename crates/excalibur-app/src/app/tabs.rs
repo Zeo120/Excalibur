@@ -64,8 +64,15 @@ impl ExcaliburBrowserApp {
 
     pub(super) fn close_tab(&mut self, ctx: &egui::Context, target_id: u64) {
         let was_active = self.active_tab_id() == Some(target_id);
+        let closed_url = self.tabs.tab(target_id).map(|t| t.url.clone());
         if !self.tabs.close_tab(target_id) {
             return;
+        }
+        if let Some(url) = closed_url {
+            if self.closed.len() >= 10 {
+                self.closed.pop_front();
+            }
+            self.closed.push_back(url);
         }
         self.favicons.remove(&target_id);
         self.runtime.close_browser(target_id);

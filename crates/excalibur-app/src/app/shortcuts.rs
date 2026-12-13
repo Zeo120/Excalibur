@@ -32,7 +32,7 @@ impl ExcaliburBrowserApp {
                 self.omnibox_wants_focus = true;
             }
             BrowserShortcut::ToggleSidebar => {
-                self.tab_strip_hidden = !self.tab_strip_hidden;
+                self.strip = self.strip.cycle();
                 self.last_bounds = None;
             }
             BrowserShortcut::ToggleHistoryDrawer => {
@@ -51,50 +51,103 @@ impl ExcaliburBrowserApp {
                     }
                 }
             }
+            BrowserShortcut::GoToTab(n) => {
+                let target = {
+                    let tabs = self.tabs.tabs();
+                    if n >= 9 {
+                        tabs.last().map(|t| t.id)
+                    } else {
+                        tabs.get(usize::from(n.saturating_sub(1))).map(|t| t.id)
+                    }
+                };
+                if let Some(id) = target {
+                    if self.active_tab_id() != Some(id) {
+                        self.switch_to_tab(ctx, id);
+                    }
+                }
+            }
+            BrowserShortcut::Back => {
+                if let Some(id) = self.active_tab_id() {
+                    self.runtime.go_back(id);
+                }
+            }
+            BrowserShortcut::Forward => {
+                if let Some(id) = self.active_tab_id() {
+                    self.runtime.go_forward(id);
+                }
+            }
+            BrowserShortcut::ReopenClosedTab => {
+                if let Some(url) = self.closed.pop_back() {
+                    self.open_new_tab(ctx, url, false);
+                }
+            }
         }
     }
 
     pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        let (ctrl_t, ctrl_w, ctrl_l, ctrl_backslash, alt_s, ctrl_h, reload_key, tab_fwd, tab_bwd) =
-            ctx.input(|i| {
-                let cmd = i.modifiers.command;
-                let shift = i.modifiers.shift;
-                let alt_only = i.modifiers.alt && !cmd && !shift;
-                (
-                    cmd && !shift && i.key_pressed(egui::Key::T),
-                    cmd && !shift && i.key_pressed(egui::Key::W),
-                    cmd && !shift && i.key_pressed(egui::Key::L),
-                    cmd && !shift && i.key_pressed(egui::Key::Backslash),
-                    alt_only && i.key_pressed(egui::Key::S),
-                    cmd && !shift && i.key_pressed(egui::Key::H),
-                    i.key_pressed(egui::Key::F5) || (cmd && i.key_pressed(egui::Key::R)),
-                    cmd && !shift && i.key_pressed(egui::Key::Tab),
-                    cmd && shift && i.key_pressed(egui::Key::Tab),
-                )
-            });
+        let mut shortcuts = Vec::new();
+        ctx.input(|i| {
+            let cmd = i.modifiers.command;
+            let shift = i.modifiers.shift;
+            let plain_cmd = cmd && !shift && !i.modifiers.alt;
+            let alt_only = i.modifiers.alt && !cmd && !shift;
 
-        if ctrl_t {
-            self.execute_shortcut(ctx, BrowserShortcut::NewTab);
-        }
-        if ctrl_w {
-            self.execute_shortcut(ctx, BrowserShortcut::CloseTab);
-        }
-        if tab_fwd {
-            self.execute_shortcut(ctx, BrowserShortcut::NextTab);
-        } else if tab_bwd {
-            self.execute_shortcut(ctx, BrowserShortcut::PrevTab);
-        }
-        if ctrl_l {
-            self.execute_shortcut(ctx, BrowserShortcut::FocusOmnibox);
-        }
-        if ctrl_backslash || alt_s {
-            self.execute_shortcut(ctx, BrowserShortcut::ToggleSidebar);
-        }
-        if ctrl_h {
-            self.execute_shortcut(ctx, BrowserShortcut::ToggleHistoryDrawer);
-        }
-        if reload_key {
-            self.execute_shortcut(ctx, BrowserShortcut::Reload);
+            if plain_cmd && i.key_pressed(egui::Key::T) {
+                shortcuts.push(BrowserShortcut::NewTab);
+            }
+            if plain_cmd && i.key_pressed(egui::Key::W) {
+                shortcuts.push(BrowserShortcut::CloseTab);
+            }
+            if plain_cmd && i.key_pressed(egui::Key::L) {
+                shortcuts.push(BrowserShortcut::FocusOmnibox);
+            }
+            if plain_cmd && i.key_pressed(egui::Key::Backslash) {
+                shortcuts.push(BrowserShortcut::ToggleSidebar);
+            }
+            if alt_only && i.key_pressed(egui::Key::S) {
+                shortcuts.push(BrowserShortcut::ToggleSidebar);
+            }
+            if plain_cmd && i.key_pressed(egui::Key::H) {
+                shortcuts.push(BrowserShortcut::ToggleHistoryDrawer);
+            }
+            if i.key_pressed(egui::Key::F5) || (cmd && i.key_pressed(egui::Key::R)) {
+                shortcuts.push(BrowserShortcut::Reload);
+            }
+            if plain_cmd && i.key_pressed(egui::Key::Tab) {
+                shortcuts.push(BrowserShortcut::NextTab);
+            } else if cmd && shift && i.key_pressed(egui::Key::Tab) {
+                shortcuts.push(BrowserShortcut::PrevTab);
+            }
+            if cmd && shift && i.key_pressed(egui::Key::T) {
+                shortcuts.push(BrowserShortcut::ReopenClosedTab);
+            }
+            if alt_only && i.key_pressed(egui::Key::ArrowLeft) {
+                shortcuts.push(BrowserShortcut::Back);
+            }
+            if alt_only && i.key_pressed(egui::Key::ArrowRight) {
+                shortcuts.push(BrowserShortcut::Forward);
+            }
+
+            let number_keys = [
+                egui::Key::Num1,
+                egui::Key::Num2,
+                egui::Key::Num3,
+                egui::Key::Num4,
+                egui::Key::Num5,
+                egui::Key::Num6,
+                egui::Key::Num7,
+                egui::Key::Num8,
+                egui::Key::Num9,
+            ];
+            for (index, key) in number_keys.into_iter().enumerate() {
+                if plain_cmd && i.key_pressed(key) {
+                    shortcuts.push(BrowserShortcut::GoToTab((index + 1) as u8));
+                }
+            }
+        });
+
+        for shortcut in shortcuts {
+            self.execute_shortcut(ctx, shortcut);
         }
     }
 }

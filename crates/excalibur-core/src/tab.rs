@@ -3,13 +3,14 @@
 use std::time::{Duration, Instant};
 
 /// Minimal tab state tracked by the host shell.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TabInfo {
     pub id: u64,
     pub url: String,
     pub title: String,
     pub pinned: bool,
     pub is_loading: bool,
+    pub load_progress: f32,
     pub is_sleeping: bool,
     pub blocked_count: u64,
     pub can_go_back: bool,
@@ -44,6 +45,7 @@ impl TabManager {
             url,
             pinned: false,
             is_loading: false,
+            load_progress: 0.0,
             is_sleeping: false,
             blocked_count: 0,
             can_go_back: false,
