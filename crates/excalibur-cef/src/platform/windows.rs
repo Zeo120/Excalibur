@@ -106,3 +106,13 @@ pub(crate) fn child_bounds(
 ) -> (i32, i32, i32, i32) {
     bounds
 }
+
+/// True while a mouse button is held (see the Linux version for why).
+pub(crate) fn pointer_button_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+    };
+    [VK_LBUTTON, VK_MBUTTON, VK_RBUTTON]
+        .into_iter()
+        .any(|vk| unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0)
+}

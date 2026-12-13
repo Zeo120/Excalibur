@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use cef::{rc::Rc, *};
 
-use super::{BrowserShortcut, CefEvent, ClientContext};
+use super::{BrowserShortcut, CefEvent, ClientContext, HostKey, HostKeyCode};
 use crate::platform::OsEvent;
 
 wrap_keyboard_handler! {
@@ -23,9 +23,6 @@ wrap_keyboard_handler! {
             let Some(event) = event else {
                 return 0;
             };
-            if event.type_ != KeyEventType::RAWKEYDOWN && event.type_ != KeyEventType::KEYDOWN {
-                return 0;
-            }
 
             // The flag type is i32 on Windows and u32 on Linux, so the cast is needed on one of them.
             #[allow(clippy::unnecessary_cast)]
@@ -42,18 +39,73 @@ wrap_keyboard_handler! {
                 && (event.modifiers & (ctrl_flag | cmd_flag)) == 0;
             let shift = (event.modifiers & shift_flag) != 0;
 
-            let shortcut = shortcut_for_key(event.windows_key_code, cmd, alt, shift);
+            if event.type_ == KeyEventType::RAWKEYDOWN || event.type_ == KeyEventType::KEYDOWN {
+                let shortcut = shortcut_for_key(event.windows_key_code, cmd, alt, shift);
 
-            if let Some(shortcut) = shortcut {
-                if let Some(flag) = is_keyboard_shortcut {
-                    *flag = 1;
+                if let Some(shortcut) = shortcut {
+                    if let Some(flag) = is_keyboard_shortcut {
+                        *flag = 1;
+                    }
+                    let _ = self.ctx.event_tx.send(CefEvent::Shortcut(shortcut));
+                    return 1;
                 }
-                let _ = self.ctx.event_tx.send(CefEvent::Shortcut(shortcut));
+            }
+
+            // While the omnibox owns keyboard focus the page must not see typing meant for it, so
+            // forward the keys to egui and swallow them here.
+            if self.ctx.state.omnibox_focused() {
+                // Chromium hands this handler only key-down events, and swallowing one also
+                // drops the CHAR it would make, so the text is taken from the key-down itself.
+                if event.type_ == KeyEventType::RAWKEYDOWN || event.type_ == KeyEventType::KEYDOWN {
+                    if let Some(code) = host_key_code(event.windows_key_code, cmd) {
+                        for pressed in [true, false] {
+                            let _ = self.ctx.event_tx.send(CefEvent::HostKey(HostKey::Key {
+                                code,
+                                pressed,
+                                ctrl: cmd,
+                                shift,
+                            }));
+                        }
+                    } else if !cmd {
+                        let text = char::decode_utf16([event.character])
+                            .filter_map(Result::ok)
+                            .find(|c| !c.is_control());
+                        if let Some(c) = text {
+                            let _ = self
+                                .ctx
+                                .event_tx
+                                .send(CefEvent::HostKey(HostKey::Text(c.to_string())));
+                        }
+                    }
+                }
                 return 1;
             }
             0
         }
     }
+}
+
+/// Maps a CEF key code (Windows virtual-key codes on every OS) to the key egui understands.
+fn host_key_code(key_code: i32, ctrl: bool) -> Option<HostKeyCode> {
+    let code = match key_code {
+        0x08 => HostKeyCode::Backspace,
+        0x09 => HostKeyCode::Tab,
+        0x0D => HostKeyCode::Enter,
+        0x1B => HostKeyCode::Escape,
+        0x23 => HostKeyCode::End,
+        0x24 => HostKeyCode::Home,
+        0x25 => HostKeyCode::Left,
+        0x26 => HostKeyCode::Up,
+        0x27 => HostKeyCode::Right,
+        0x28 => HostKeyCode::Down,
+        0x2E => HostKeyCode::Delete,
+        0x41 if ctrl => HostKeyCode::A,
+        0x43 if ctrl => HostKeyCode::C,
+        0x58 if ctrl => HostKeyCode::X,
+        0x5A if ctrl => HostKeyCode::Z,
+        _ => return None,
+    };
+    Some(code)
 }
 
 // Windows virtual-key codes used by browser shortcuts.
@@ -116,5 +168,16 @@ mod tests {
             shortcut_for_key(VK_S, false, true, false),
             Some(BrowserShortcut::ToggleSidebar)
         );
+    }
+
+    #[test]
+    fn maps_host_keys_and_gates_letters_on_ctrl() {
+        assert_eq!(host_key_code(0x08, false), Some(HostKeyCode::Backspace));
+        assert_eq!(host_key_code(0x25, false), Some(HostKeyCode::Left));
+        assert_eq!(host_key_code(0x0D, false), Some(HostKeyCode::Enter));
+        assert_eq!(host_key_code(0x41, false), None);
+        assert_eq!(host_key_code(0x41, true), Some(HostKeyCode::A));
+        assert_eq!(host_key_code(0x5A, true), Some(HostKeyCode::Z));
+        assert_eq!(host_key_code(0x99, false), None);
     }
 }

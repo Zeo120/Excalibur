@@ -109,12 +109,71 @@ impl ExcaliburBrowserApp {
                     self.tabs.increment_blocked(tab_id);
                     ctx.request_repaint();
                 }
+                CefEvent::PageFocused { tab_id, by_click } => {
+                    if by_click && Some(tab_id) == active_id {
+                        if ctx.memory(|m| m.has_focus(self.omnibox_id)) {
+                            ctx.memory_mut(|m| m.surrender_focus(self.omnibox_id));
+                            if let Some(tab) = self.tabs.tab(tab_id) {
+                                self.omnibox_text = tab.url.clone();
+                            }
+                        }
+                        self.omnibox_wants_focus = false;
+                    }
+                    ctx.request_repaint();
+                }
                 CefEvent::OpenPopup { url } => {
                     self.open_new_tab(ctx, url, false);
                     ctx.request_repaint();
                 }
                 CefEvent::Shortcut(shortcut) => {
                     self.execute_shortcut(ctx, shortcut);
+                    ctx.request_repaint();
+                }
+                CefEvent::HostKey(key) => {
+                    match key {
+                        HostKey::Text(text) => {
+                            ctx.input_mut(|i| i.events.push(egui::Event::Text(text)));
+                        }
+                        HostKey::Key {
+                            code,
+                            pressed,
+                            ctrl,
+                            shift,
+                        } => {
+                            // shortcut: Ctrl+V paste is not forwarded yet, add it here if needed.
+                            let key = match code {
+                                HostKeyCode::Backspace => egui::Key::Backspace,
+                                HostKeyCode::Delete => egui::Key::Delete,
+                                HostKeyCode::Enter => egui::Key::Enter,
+                                HostKeyCode::Escape => egui::Key::Escape,
+                                HostKeyCode::Tab => egui::Key::Tab,
+                                HostKeyCode::Left => egui::Key::ArrowLeft,
+                                HostKeyCode::Right => egui::Key::ArrowRight,
+                                HostKeyCode::Up => egui::Key::ArrowUp,
+                                HostKeyCode::Down => egui::Key::ArrowDown,
+                                HostKeyCode::Home => egui::Key::Home,
+                                HostKeyCode::End => egui::Key::End,
+                                HostKeyCode::A => egui::Key::A,
+                                HostKeyCode::C => egui::Key::C,
+                                HostKeyCode::X => egui::Key::X,
+                                HostKeyCode::Z => egui::Key::Z,
+                            };
+                            ctx.input_mut(|i| {
+                                i.events.push(egui::Event::Key {
+                                    key,
+                                    physical_key: None,
+                                    pressed,
+                                    repeat: false,
+                                    modifiers: egui::Modifiers {
+                                        ctrl,
+                                        command: ctrl,
+                                        shift,
+                                        ..Default::default()
+                                    },
+                                });
+                            });
+                        }
+                    }
                     ctx.request_repaint();
                 }
                 CefEvent::BrowserClosed { tab_id } => {

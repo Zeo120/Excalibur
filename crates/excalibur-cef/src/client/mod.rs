@@ -10,14 +10,18 @@ use std::sync::{
 use cef::{rc::Rc, *};
 use excalibur_core::DomainBlocker;
 
+use crate::app::SharedAppState;
+
 mod display;
 mod favicon;
+mod focus;
 mod keyboard;
 mod life_span;
 mod load;
 mod request;
 
 use display::ExcaliburDisplayHandler;
+use focus::ExcaliburFocusHandler;
 use keyboard::ExcaliburKeyboardHandler;
 use life_span::ExcaliburLifeSpanHandler;
 use load::ExcaliburLoadHandler;
@@ -34,6 +38,38 @@ pub enum BrowserShortcut {
     Reload,
     NextTab,
     PrevTab,
+}
+
+/// Keys the page would otherwise consume while the omnibox owns focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostKeyCode {
+    Backspace,
+    Delete,
+    Enter,
+    Escape,
+    Tab,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    A,
+    C,
+    X,
+    Z,
+}
+
+/// One key event forwarded from CEF to the host UI.
+#[derive(Debug, Clone)]
+pub enum HostKey {
+    Text(String),
+    Key {
+        code: HostKeyCode,
+        pressed: bool,
+        ctrl: bool,
+        shift: bool,
+    },
 }
 
 /// Events emitted from CEF callbacks to the host UI.
@@ -67,10 +103,15 @@ pub enum CefEvent {
         tab_id: u64,
         host: String,
     },
+    PageFocused {
+        tab_id: u64,
+        by_click: bool,
+    },
     OpenPopup {
         url: String,
     },
     Shortcut(BrowserShortcut),
+    HostKey(HostKey),
     BrowserClosed {
         tab_id: u64,
     },
@@ -121,6 +162,7 @@ struct ClientContext {
     handle: ExcaliburClientHandle,
     blocker: Arc<DomainBlocker>,
     event_tx: Sender<CefEvent>,
+    state: Arc<SharedAppState>,
     last_favicon_url: Mutex<String>,
     last_page_host: Mutex<String>,
 }
@@ -130,12 +172,14 @@ pub fn build_client(
     handle: ExcaliburClientHandle,
     blocker: Arc<DomainBlocker>,
     event_tx: Sender<CefEvent>,
+    state: Arc<SharedAppState>,
 ) -> Client {
     let ctx = Arc::new(ClientContext {
         tab_id,
         handle,
         blocker,
         event_tx,
+        state,
         last_favicon_url: Mutex::new(String::new()),
         last_page_host: Mutex::new(String::new()),
     });
@@ -150,6 +194,10 @@ wrap_client! {
     impl Client {
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(ExcaliburDisplayHandler::new(self.ctx.clone()))
+        }
+
+        fn focus_handler(&self) -> Option<FocusHandler> {
+            Some(ExcaliburFocusHandler::new(self.ctx.clone()))
         }
 
         fn keyboard_handler(&self) -> Option<KeyboardHandler> {

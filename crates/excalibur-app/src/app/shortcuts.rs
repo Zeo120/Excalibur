@@ -29,6 +29,7 @@ impl ExcaliburBrowserApp {
             BrowserShortcut::FocusOmnibox => {
                 self.focus_omnibox_next_frame = true;
                 self.focus_host_next_frame = true;
+                self.omnibox_wants_focus = true;
             }
             BrowserShortcut::ToggleSidebar => {
                 self.tab_strip_hidden = !self.tab_strip_hidden;

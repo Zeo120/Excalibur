@@ -128,17 +128,27 @@ impl ExcaliburBrowserApp {
                         output.state.store(ui.ctx(), output.response.id);
                         self.focus_omnibox_next_frame = false;
                     }
+                    if output.response.gained_focus() || output.response.clicked() {
+                        self.omnibox_wants_focus = true;
+                    }
 
-                    actions.omnibox_focused = output.response.has_focus();
                     if output.response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))
                     {
                         output.response.surrender_focus();
                         self.omnibox_text = snap.current_url.clone();
-                        actions.omnibox_focused = false;
+                        self.omnibox_wants_focus = false;
                     }
                     if output.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
                     {
                         actions.submit_navigation = true;
+                        self.omnibox_wants_focus = false;
+                    }
+                    if ui.input(|i| i.pointer.any_pressed())
+                        && ui
+                            .input(|i| i.pointer.interact_pos())
+                            .is_some_and(|pos| !output.response.rect.contains(pos))
+                    {
+                        self.omnibox_wants_focus = false;
                     }
 
                     let shield_tint = if self.config.ad_block_enabled {

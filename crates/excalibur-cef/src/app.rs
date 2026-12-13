@@ -15,6 +15,7 @@ type WakeCallback = Arc<dyn Fn(i64) + Send + Sync>;
 pub struct SharedAppState {
     config: BrowserConfig,
     context_ready: AtomicBool,
+    omnibox_focused: AtomicBool,
     wake_callback: Mutex<Option<WakeCallback>>,
     event_tx: Sender<CefEvent>,
 }
@@ -24,9 +25,18 @@ impl SharedAppState {
         Self {
             config,
             context_ready: AtomicBool::new(false),
+            omnibox_focused: AtomicBool::new(false),
             wake_callback: Mutex::new(None),
             event_tx,
         }
+    }
+
+    pub fn set_omnibox_focused(&self, v: bool) {
+        self.omnibox_focused.store(v, Ordering::Relaxed);
+    }
+
+    pub(crate) fn omnibox_focused(&self) -> bool {
+        self.omnibox_focused.load(Ordering::Relaxed)
     }
 
     pub fn set_wake_callback(&self, cb: WakeCallback) {

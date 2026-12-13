@@ -161,6 +161,11 @@ Python X proxy) and look for CreateWindow with parent = eframe XID and its reply
 ### UI pass 2026-12-13 (384f984)
 - Black (#000000) theme, 48 px icon tab strip, 40 px one-row toolbar, bookmarks UI removed.
 - Input wake: 2863ade (GLib fd watcher thread), idle main-process CPU 0.4 %.
-- Known: after Ctrl+T the omnibox draws as focused but X keyboard focus goes to the new page,
-  so typing lands in the page and the URL pill stops updating while it looks focused.
+- Fixed (omnibox focus): X sends keys to the Chromium window under the pointer or holding focus,
+  so the host cannot keep them by owning X focus. Instead the app owns an intent flag
+  (`omnibox_wants_focus`, mirrored into `SharedAppState`); while set, `on_pre_key_event`
+  forwards key-downs to egui as `CefEvent::HostKey` and swallows them. Chromium only reports
+  key-downs there, so text comes from `KeyEvent::character`. A page click (`on_got_focus` with a
+  mouse button down) clears the flag. Paste (Ctrl+V) is not forwarded yet. Spec: FOCUS.md.
+  Tested on a separate Xvfb display: Ctrl+T then typing, Enter, page click, typing in the page.
 - Known: with 2 tabs, one zygote outlived the window by ~10 s on close (it did exit).

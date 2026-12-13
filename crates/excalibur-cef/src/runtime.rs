@@ -44,6 +44,11 @@ impl CefRuntime {
         self.shared_state.is_context_ready()
     }
 
+    /// Records whether the host omnibox currently owns keyboard focus.
+    pub fn set_omnibox_focused(&self, focused: bool) {
+        self.shared_state.set_omnibox_focused(focused);
+    }
+
     /// Advances CEF's message loop work on the UI thread.
     pub fn pump_work(&self) {
         if !self.shutdown_done.load(Ordering::Acquire) {
@@ -76,6 +81,7 @@ impl CefRuntime {
             handle.clone(),
             self.blocker.clone(),
             self.event_tx.clone(),
+            self.shared_state.clone(),
         );
 
         let (x, y, width, height) = child_bounds(parent_handle, bounds);

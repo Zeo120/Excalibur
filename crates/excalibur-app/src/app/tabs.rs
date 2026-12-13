@@ -15,6 +15,7 @@ impl ExcaliburBrowserApp {
         self.focus_omnibox_next_frame = focus_omnibox;
         if focus_omnibox {
             self.focus_host_next_frame = true;
+            self.omnibox_wants_focus = true;
         }
         self.sync_active_tab_ui(ctx, new_id);
     }

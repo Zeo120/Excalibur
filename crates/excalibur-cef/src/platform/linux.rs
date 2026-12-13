@@ -434,3 +434,26 @@ impl NativePump {
         }
     }
 }
+
+/// True while a mouse button is held. A page focus request that arrives during a click is
+/// the user choosing the page; any other request is the page grabbing focus by itself.
+pub(crate) fn pointer_button_down() -> bool {
+    use x11_dl::xlib::{Button1Mask, Button2Mask, Button3Mask};
+    let Some(c) = x11::conn() else { return false };
+    let (mut root, mut child, mut rx, mut ry, mut wx, mut wy, mut mask) = (0, 0, 0, 0, 0, 0, 0);
+    unsafe {
+        let root_window = (c.xlib.XDefaultRootWindow)(c.display);
+        (c.xlib.XQueryPointer)(
+            c.display,
+            root_window,
+            &mut root,
+            &mut child,
+            &mut rx,
+            &mut ry,
+            &mut wx,
+            &mut wy,
+            &mut mask,
+        );
+    }
+    mask & (Button1Mask | Button2Mask | Button3Mask) != 0
+}

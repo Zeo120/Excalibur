@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use excalibur_cef::{BrowserShortcut, CefEvent, CefRuntime};
+use excalibur_cef::{BrowserShortcut, CefEvent, CefRuntime, HostKey, HostKeyCode};
 use excalibur_core::{
     normalize_url_or_search, sample_process_tree_memory, BrowserConfig, MemorySnapshot, Storage,
     TabInfo, TabManager,
@@ -45,7 +45,6 @@ struct TabActions {
 
 #[derive(Default)]
 struct ChromeActions {
-    omnibox_focused: bool,
     submit_navigation: bool,
     toggle_blocker: bool,
     trigger_sleep_idle: bool,
@@ -74,6 +73,7 @@ pub struct ExcaliburBrowserApp {
     omnibox_text: String,
     focus_omnibox_next_frame: bool,
     focus_host_next_frame: bool,
+    omnibox_wants_focus: bool,
     tab_strip_hidden: bool,
     last_bounds: Option<(i32, i32, i32, i32)>,
     last_window_title: String,
@@ -137,6 +137,7 @@ impl ExcaliburBrowserApp {
             omnibox_text: initial_url,
             focus_omnibox_next_frame: false,
             focus_host_next_frame: false,
+            omnibox_wants_focus: false,
             tab_strip_hidden: false,
             last_bounds: None,
             last_window_title: "Excalibur".to_owned(),
@@ -207,6 +208,10 @@ impl eframe::App for ExcaliburBrowserApp {
         let mut chrome = ChromeActions::default();
 
         self.show_toolbar(ui, &snap, &mut chrome);
+        self.runtime.set_omnibox_focused(self.omnibox_wants_focus);
+        if self.omnibox_wants_focus && !ctx.memory(|m| m.has_focus(self.omnibox_id)) {
+            ctx.memory_mut(|m| m.request_focus(self.omnibox_id));
+        }
         if !self.tab_strip_hidden {
             self.show_tab_strip(ui, &ctx, &snap);
         }
