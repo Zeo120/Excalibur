@@ -15,6 +15,8 @@ pub struct BrowserConfig {
     pub ad_block_enabled: bool,
     /// Whether Chromium runs in low-end mode (smaller caches, less RAM).
     pub low_end_mode: bool,
+    /// Whether cookies and site data persist across restarts in a shared profile folder.
+    pub keep_signed_in: bool,
 }
 
 impl Default for BrowserConfig {
@@ -26,6 +28,7 @@ impl Default for BrowserConfig {
             tab_sleep_timeout_secs: 1800,
             ad_block_enabled: true,
             low_end_mode: true,
+            keep_signed_in: false,
         }
     }
 }

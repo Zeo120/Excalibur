@@ -35,6 +35,7 @@ pub struct DrawerState {
     pub draft_sleep_secs: String,
     pub draft_ad_block: bool,
     pub draft_low_end: bool,
+    pub draft_keep_signed_in: bool,
     pub status_message: Option<(bool, String)>,
 }
 
@@ -52,6 +53,7 @@ impl DrawerState {
             draft_sleep_secs: config.tab_sleep_timeout_secs.to_string(),
             draft_ad_block: config.ad_block_enabled,
             draft_low_end: config.low_end_mode,
+            draft_keep_signed_in: config.keep_signed_in,
             status_message: None,
         }
     }
@@ -88,6 +90,7 @@ impl DrawerState {
                 self.draft_sleep_secs = config.tab_sleep_timeout_secs.to_string();
                 self.draft_ad_block = config.ad_block_enabled;
                 self.draft_low_end = config.low_end_mode;
+                self.draft_keep_signed_in = config.keep_signed_in;
             }
             Some(ActiveDrawer::Upload) | None => {}
         }
@@ -287,6 +290,10 @@ impl DrawerState {
                 &mut self.draft_low_end,
                 "Low-end mode (less RAM, restart needed)",
             );
+            ui.checkbox(
+                &mut self.draft_keep_signed_in,
+                "Keep me signed in (cookies stay on disk, applies at the next start)",
+            );
             ui.add_space(8.0);
 
             ui.label(egui::RichText::new("Home URL").color(theme::TEXT_SECONDARY));
@@ -348,6 +355,7 @@ impl DrawerState {
                                 tab_sleep_timeout_secs: sleep.max(30),
                                 ad_block_enabled: self.draft_ad_block,
                                 low_end_mode: self.draft_low_end,
+                                keep_signed_in: self.draft_keep_signed_in,
                             };
                             self.status_message = Some((true, "Settings saved.".to_owned()));
                             action = Some(DrawerAction::SaveSettings(cfg));
@@ -379,6 +387,7 @@ impl DrawerState {
                     self.draft_sleep_secs = defaults.tab_sleep_timeout_secs.to_string();
                     self.draft_ad_block = defaults.ad_block_enabled;
                     self.draft_low_end = defaults.low_end_mode;
+                    self.draft_keep_signed_in = defaults.keep_signed_in;
                     self.status_message = Some((
                         true,
                         "Defaults loaded. Click Save Settings to apply.".to_owned(),

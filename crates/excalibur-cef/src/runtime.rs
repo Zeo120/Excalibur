@@ -18,7 +18,7 @@ use crate::{bootstrap::CefLibraryGuard, client, platform::*, CefEvent, Excalibur
 /// Controls CEF initialization, message pumping, and browser instances.
 pub struct CefRuntime {
     pub(crate) _library_guard: CefLibraryGuard,
-    pub(crate) cache_dir: std::path::PathBuf,
+    pub(crate) ephemeral_cache_dir: Option<std::path::PathBuf>,
     pub(crate) shared_state: Arc<SharedAppState>,
     pub(crate) blocker: Arc<DomainBlocker>,
     pub(crate) event_rx: std::sync::mpsc::Receiver<CefEvent>,
@@ -314,7 +314,9 @@ impl CefRuntime {
         drop(handles);
 
         shutdown();
-        let _ = std::fs::remove_dir_all(&self.cache_dir);
+        if let Some(dir) = &self.ephemeral_cache_dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     fn with_browser(&self, tab_id: u64, f: impl FnOnce(Browser)) {
