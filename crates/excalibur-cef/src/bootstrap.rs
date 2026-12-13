@@ -5,7 +5,7 @@ use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use cef::{
     api_hash, args::Args, execute_process, initialize, sys, CefString, ImplCommandLine, Settings,
 };
-use excalibur_core::{default_cache_dir, BrowserConfig, DomainBlocker};
+use excalibur_core::{create_private_dir, default_cache_dir, BrowserConfig, DomainBlocker};
 
 use crate::app::{ExcaliburApp, SharedAppState};
 use crate::runtime::CefRuntime;
@@ -52,9 +52,10 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
 
     // Keep the fallback in its own subdirectory so the sweep can never touch unrelated temp dirs.
     let cache_root = default_cache_dir().unwrap_or_else(|| std::env::temp_dir().join("excalibur"));
+    let _ = create_private_dir(&cache_root);
     sweep_stale_run_dirs(&cache_root);
     let cache_dir = cache_root.join(format!("run-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&cache_dir);
+    let _ = create_private_dir(&cache_dir);
     let root_cache_path = CefString::from(cache_dir.to_string_lossy().as_ref());
     let log_path = cache_root.join("excalibur_cef.log");
     let log_file = CefString::from(log_path.to_string_lossy().as_ref());

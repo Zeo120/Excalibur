@@ -246,6 +246,8 @@ pub(super) fn read_cef_string_list(list: &mut CefStringList) -> Vec<String> {
             if sys::cef_string_list_value(raw, i, &mut value) != 0 {
                 out.push(CefString::from(std::ptr::from_ref(&value)).to_string());
             }
+            // cef_string_list_value hands back a copy that the caller owns.
+            sys::cef_string_utf16_clear(&mut value);
         }
     }
     out

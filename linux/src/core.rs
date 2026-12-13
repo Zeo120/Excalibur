@@ -1,6 +1,6 @@
 //! Linux implementation of memory sampling and default data/cache directories.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::memory::MemorySnapshot;
 
@@ -128,4 +128,19 @@ pub fn default_cache_dir() -> Option<PathBuf> {
         return Some(PathBuf::from(xdg).join("excalibur"));
     }
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache").join("excalibur"))
+}
+
+/// Creates `path` (and missing parents) readable only by the user (0700). An existing folder
+/// of ours is tightened to 0700 too, since it may hold cookies and history; one owned by
+/// someone else (such as `/tmp`) is left alone.
+pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)?;
+    match std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Ok(()),
+        other => other,
+    }
 }

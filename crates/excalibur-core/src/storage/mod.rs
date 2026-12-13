@@ -6,7 +6,6 @@ mod history;
 mod settings;
 
 use std::{
-    cell::Cell,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -18,7 +17,6 @@ pub use history::HistoryEntry;
 /// Lightweight SQLite WAL store for browsing history and settings.
 pub struct Storage {
     conn: Connection,
-    history_inserts: Cell<u64>,
 }
 
 impl Storage {
@@ -31,13 +29,14 @@ impl Storage {
     /// Opens or creates a SQLite database at `path` with WAL mode enabled.
     pub fn open(path: &Path) -> Result<Self, String> {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
+            crate::platform::create_private_dir(parent)
                 .map_err(|e| format!("Failed to create storage directory: {e}"))?;
         }
         let conn =
             Connection::open(path).map_err(|e| format!("Failed to open SQLite database: {e}"))?;
         let storage = Self::with_conn(conn);
         storage.init_schema(true)?;
+        storage.trim_history_to_limit()?;
         Ok(storage)
     }
 
@@ -51,10 +50,7 @@ impl Storage {
     }
 
     fn with_conn(conn: Connection) -> Self {
-        Self {
-            conn,
-            history_inserts: Cell::new(0),
-        }
+        Self { conn }
     }
 
     fn init_schema(&self, enable_wal: bool) -> Result<(), String> {
