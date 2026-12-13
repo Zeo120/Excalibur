@@ -86,3 +86,6 @@ pub(crate) fn is_normal_subprocess_exit(exit_code: i32) -> bool {
 
 /// The native event CEF passes alongside each key event (unused; only its type differs by OS).
 pub(crate) type OsEvent = cef::sys::MSG;
+
+/// Chromium's native events arrive through the Win32 message loop that eframe already runs.
+pub(crate) fn pump_native_events() {}

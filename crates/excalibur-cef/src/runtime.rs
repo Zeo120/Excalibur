@@ -46,6 +46,7 @@ impl CefRuntime {
     /// Advances CEF's message loop work on the UI thread.
     pub fn pump_work(&self) {
         if !self.shutdown_done.load(Ordering::Acquire) {
+            pump_native_events();
             do_message_loop_work();
         }
     }

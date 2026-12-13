@@ -143,3 +143,17 @@ Open: page area is black. Two separate bugs, both already present on 674d0b1:
 
 Next: get an X protocol trace (X11 `xtrace` via pacman, needs the user's OK, or a small
 Python X proxy) and look for CreateWindow with parent = eframe XID and its reply.
+
+### Resolved 2026-12-13
+- Root cause (X protocol trace through a Python proxy): Chromium's CreateWindow for the page
+  failed with BadMatch. Its child uses the default visual (0x20) with no colormap, but eframe's
+  window has a GL visual (0x2e0). Every later request hit BadWindow, and the GPU process
+  segfaulted drawing into the missing window.
+- Fix: a default-visual "excalibur-content" container inside the eframe window; CEF is parented
+  there. Found again via XQueryTree + WM_NAME, so no Rust state holds its id.
+- Second fix: with external_message_pump, Chromium reads X events through GLib's default
+  context; pump_work now iterates it (bounded to 64 dispatches), so input and resize work.
+- Verified on X11: page renders with GPU on (no exit 139), typing works, resize reflows,
+  Ctrl+T / Ctrl+W / last-tab close keep the app alive, closing exits all processes in 3 s.
+- Known gap: while the pointer is over the page, egui idles at its 500 ms tick, so Chromium's
+  X events can wait up to 500 ms. Next: wake the UI loop when GLib's fds become readable.
