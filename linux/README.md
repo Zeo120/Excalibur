@@ -17,4 +17,4 @@ Run from the tree without installing: `cargo run --release -p excalibur-app`.
 Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace`.
 
-Linux-only code lives in each crate's `src/platform/linux.rs`.
+Linux-only code lives in `src/` here.

@@ -46,6 +46,9 @@ impl Storage {
                 "low_end_mode" => {
                     cfg.low_end_mode = value != "false";
                 }
+                "keep_signed_in" => {
+                    cfg.keep_signed_in = value == "true";
+                }
                 _ => {}
             }
         }
@@ -77,6 +80,14 @@ impl Storage {
                 "low_end_mode",
                 if config.low_end_mode { "true" } else { "false" },
             ),
+            (
+                "keep_signed_in",
+                if config.keep_signed_in {
+                    "true"
+                } else {
+                    "false"
+                },
+            ),
         ];
         for (key, value) in pairs {
             self.conn
@@ -106,6 +117,7 @@ mod tests {
             tab_sleep_timeout_secs: 300,
             ad_block_enabled: false,
             low_end_mode: false,
+            keep_signed_in: true,
         };
         store.save_settings(&cfg).expect("save settings");
 
@@ -118,6 +130,36 @@ mod tests {
         assert_eq!(loaded.tab_sleep_timeout_secs, 300);
         assert!(!loaded.ad_block_enabled);
         assert!(!loaded.low_end_mode);
+        assert!(loaded.keep_signed_in);
+    }
+
+    #[test]
+    fn keep_signed_in_defaults_false_and_round_trips() {
+        let store = Storage::open_in_memory().expect("in-memory db");
+        let initial = store
+            .load_settings(&BrowserConfig::default())
+            .expect("load defaults");
+        assert!(!initial.keep_signed_in);
+
+        let enabled = BrowserConfig {
+            keep_signed_in: true,
+            ..Default::default()
+        };
+        store.save_settings(&enabled).expect("save enabled");
+        let loaded_on = store
+            .load_settings(&BrowserConfig::default())
+            .expect("load enabled");
+        assert!(loaded_on.keep_signed_in);
+
+        let disabled = BrowserConfig {
+            keep_signed_in: false,
+            ..Default::default()
+        };
+        store.save_settings(&disabled).expect("save disabled");
+        let loaded_off = store
+            .load_settings(&BrowserConfig::default())
+            .expect("load disabled");
+        assert!(!loaded_off.keep_signed_in);
     }
 
     #[test]

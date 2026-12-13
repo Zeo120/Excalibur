@@ -33,7 +33,7 @@ wrap_life_span_handler! {
             if user_gesture != 0 {
                 if let Some(url) = target_url.map(CefString::to_string) {
                     if is_allowed_popup_url(&url) {
-                        let _ = self.ctx.event_tx.send(CefEvent::OpenPopup { url });
+                        self.ctx.state.emit(CefEvent::OpenPopup { url });
                     }
                 }
             }
@@ -50,7 +50,7 @@ wrap_life_span_handler! {
                 return;
             }
             self.ctx.handle.set_browser(browser.cloned());
-            let _ = self.ctx.event_tx.send(CefEvent::BrowserCreated {
+            self.ctx.state.emit(CefEvent::BrowserCreated {
                 tab_id: self.ctx.tab_id,
             });
         }
@@ -64,8 +64,10 @@ wrap_life_span_handler! {
         }
 
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            // Marked so prune_closed can tell a finished browser from one still being created.
+            self.ctx.handle.mark_closing();
             self.ctx.handle.set_browser(None);
-            let _ = self.ctx.event_tx.send(CefEvent::BrowserClosed {
+            self.ctx.state.emit(CefEvent::BrowserClosed {
                 tab_id: self.ctx.tab_id,
             });
         }

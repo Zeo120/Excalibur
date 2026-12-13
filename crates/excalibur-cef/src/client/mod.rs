@@ -12,7 +12,9 @@ use excalibur_core::DomainBlocker;
 
 use crate::app::SharedAppState;
 
+pub mod dialog;
 mod display;
+mod download;
 mod favicon;
 mod focus;
 mod keyboard;
@@ -20,7 +22,9 @@ mod life_span;
 mod load;
 mod request;
 
+use dialog::{ExcaliburDialogHandler, FileDialogRequest};
 use display::ExcaliburDisplayHandler;
+use download::ExcaliburDownloadHandler;
 use focus::ExcaliburFocusHandler;
 use keyboard::ExcaliburKeyboardHandler;
 use life_span::ExcaliburLifeSpanHandler;
@@ -78,8 +82,12 @@ pub enum HostKey {
 }
 
 /// Events emitted from CEF callbacks to the host UI.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum CefEvent {
+    FileDialog {
+        tab_id: u64,
+        request: FileDialogRequest,
+    },
     ContextInitialized,
     BrowserCreated {
         tab_id: u64,
@@ -123,6 +131,20 @@ pub enum CefEvent {
     BrowserClosed {
         tab_id: u64,
     },
+    /// A download started, progressed or ended; `name` is the file name saved.
+    Download {
+        name: String,
+        percent: i32,
+        state: DownloadState,
+    },
+}
+
+/// Where a download stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadState {
+    InProgress,
+    Complete,
+    Failed,
 }
 
 /// Shared handle to a single tab's underlying CEF browser.
@@ -204,8 +226,16 @@ wrap_client! {
     }
 
     impl Client {
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            Some(ExcaliburDialogHandler::new(self.ctx.clone()))
+        }
+
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(ExcaliburDisplayHandler::new(self.ctx.clone()))
+        }
+
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(ExcaliburDownloadHandler::new(self.ctx.clone()))
         }
 
         fn focus_handler(&self) -> Option<FocusHandler> {
@@ -246,6 +276,8 @@ pub(super) fn read_cef_string_list(list: &mut CefStringList) -> Vec<String> {
             if sys::cef_string_list_value(raw, i, &mut value) != 0 {
                 out.push(CefString::from(std::ptr::from_ref(&value)).to_string());
             }
+            // cef_string_list_value hands back a copy that the caller owns.
+            sys::cef_string_utf16_clear(&mut value);
         }
     }
     out

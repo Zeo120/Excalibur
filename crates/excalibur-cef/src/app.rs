@@ -19,6 +19,7 @@ pub struct SharedAppState {
     omnibox_focused: AtomicBool,
     wake_callback: Mutex<Option<WakeCallback>>,
     event_tx: Sender<CefEvent>,
+    multi_threaded: bool,
 }
 
 impl SharedAppState {
@@ -30,6 +31,22 @@ impl SharedAppState {
             omnibox_focused: AtomicBool::new(false),
             wake_callback: Mutex::new(None),
             event_tx,
+            // Chromium runs its loop on its own thread: idle CPU fell from 160 % to 18 % of a
+            // core in testing. EXCALIBUR_CEF_THREAD=0 goes back to pumping it from our frames.
+            multi_threaded: std::env::var_os("EXCALIBUR_CEF_THREAD").is_none_or(|v| v != "0"),
+        }
+    }
+
+    /// Whether Chromium runs its message loop on its own thread instead of inside our frames.
+    pub fn multi_threaded(&self) -> bool {
+        self.multi_threaded
+    }
+
+    /// Queues an event for the UI. With Chromium on its own thread, nothing else would wake
+    /// the UI to read it.
+    pub(crate) fn emit(&self, event: CefEvent) {
+        if self.event_tx.send(event).is_ok() && self.multi_threaded {
+            self.wake(0);
         }
     }
 

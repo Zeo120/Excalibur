@@ -29,3 +29,20 @@ pub(crate) fn install_system_fonts(ctx: &egui::Context) {
         ctx.set_fonts(fonts);
     }
 }
+
+/// Single instance is not implemented on Windows yet; every launch opens its own window.
+pub(crate) struct Instance;
+
+pub(crate) enum Launch {
+    Primary(Option<Instance>),
+    #[allow(dead_code)]
+    HandedOff,
+}
+
+pub(crate) fn claim_instance(_url: Option<&str>) -> Launch {
+    Launch::Primary(None)
+}
+
+impl Instance {
+    pub(crate) fn serve(&mut self, _on_url: impl Fn(String) + Send + 'static) {}
+}

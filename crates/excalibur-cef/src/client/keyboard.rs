@@ -46,7 +46,7 @@ wrap_keyboard_handler! {
                     if let Some(flag) = is_keyboard_shortcut {
                         *flag = 1;
                     }
-                    let _ = self.ctx.event_tx.send(CefEvent::Shortcut(shortcut));
+                    self.ctx.state.emit(CefEvent::Shortcut(shortcut));
                     return 1;
                 }
             }
@@ -59,7 +59,7 @@ wrap_keyboard_handler! {
                 if event.type_ == KeyEventType::RAWKEYDOWN || event.type_ == KeyEventType::KEYDOWN {
                     if let Some(code) = host_key_code(event.windows_key_code, cmd) {
                         for pressed in [true, false] {
-                            let _ = self.ctx.event_tx.send(CefEvent::HostKey(HostKey::Key {
+                            self.ctx.state.emit(CefEvent::HostKey(HostKey::Key {
                                 code,
                                 pressed,
                                 ctrl: cmd,

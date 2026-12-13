@@ -20,7 +20,7 @@ wrap_display_handler! {
                 return;
             }
             let title = title.map(CefString::to_string).unwrap_or_default();
-            let _ = self.ctx.event_tx.send(CefEvent::TitleChanged {
+            self.ctx.state.emit(CefEvent::TitleChanged {
                 tab_id: self.ctx.tab_id,
                 title,
             });
@@ -81,7 +81,7 @@ wrap_display_handler! {
             self.ctx
                 .last_progress_bits
                 .store(progress.to_bits(), Ordering::Relaxed);
-            let _ = self.ctx.event_tx.send(CefEvent::LoadProgress {
+            self.ctx.state.emit(CefEvent::LoadProgress {
                 tab_id: self.ctx.tab_id,
                 progress,
             });
@@ -110,7 +110,7 @@ wrap_display_handler! {
                     }
                 }
             }
-            let _ = self.ctx.event_tx.send(CefEvent::AddressChanged {
+            self.ctx.state.emit(CefEvent::AddressChanged {
                 tab_id: self.ctx.tab_id,
                 url,
             });

@@ -14,7 +14,7 @@ DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
 RELEASE="${CARGO_TARGET_DIR:-$ROOT/target}/release"
 RUNTIME=(excalibur libcef.so libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json
          chrome_100_percent.pak chrome_200_percent.pak resources.pak icudtl.dat
-         v8_context_snapshot.bin locales)
+         v8_context_snapshot.bin)
 
 if [[ "${1:-}" == "--uninstall" ]]; then
     rm -rf "$PREFIX" "$APPS/excalibur.desktop" "$DESKTOP_DIR/excalibur.desktop" "$ICON_DIR/excalibur.png"
@@ -26,7 +26,7 @@ if [[ "${1:-}" != "--no-build" ]]; then
     cargo build --release --manifest-path "$ROOT/Cargo.toml" -p excalibur-app
 fi
 if [[ ! -f "$RELEASE/libcef.so" ]]; then
-    # On a clean build the runtime copy can run before CEF is unpacked; one more pass fixes it.
+    # cef-dll-sys copies the CEF runtime when its build script runs; one more pass fixes a miss.
     touch "$ROOT/crates/excalibur-app/build.rs"
     cargo build --release --manifest-path "$ROOT/Cargo.toml" -p excalibur-app
 fi
@@ -35,6 +35,8 @@ staging="$PREFIX.new"
 rm -rf "$staging"
 mkdir -p "$staging"
 for f in "${RUNTIME[@]}"; do cp -a "$RELEASE/$f" "$staging/"; done
+mkdir -p "$staging/locales"
+cp -a "$RELEASE/locales/en-US.pak" "$staging/locales/"   # English only
 strip --strip-unneeded "$staging/libcef.so" "$staging/excalibur"
 rm -rf "$PREFIX"
 mv "$staging" "$PREFIX"

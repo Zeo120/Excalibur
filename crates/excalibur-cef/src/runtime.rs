@@ -18,7 +18,7 @@ use crate::{bootstrap::CefLibraryGuard, client, platform::*, CefEvent, Excalibur
 /// Controls CEF initialization, message pumping, and browser instances.
 pub struct CefRuntime {
     pub(crate) _library_guard: CefLibraryGuard,
-    pub(crate) cache_dir: std::path::PathBuf,
+    pub(crate) ephemeral_cache_dir: Option<std::path::PathBuf>,
     pub(crate) shared_state: Arc<SharedAppState>,
     pub(crate) blocker: Arc<DomainBlocker>,
     pub(crate) event_rx: std::sync::mpsc::Receiver<CefEvent>,
@@ -27,9 +27,15 @@ pub struct CefRuntime {
     pub(crate) closing_browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
     pub(crate) shutdown_done: AtomicBool,
     pub(crate) native_pump: NativePump,
+    pub(crate) sandboxed: bool,
 }
 
 impl CefRuntime {
+    /// Whether pages run inside Chromium's sandbox.
+    pub fn is_sandboxed(&self) -> bool {
+        self.sandboxed
+    }
+
     /// Returns the shared domain blocker used by CEF resource request handlers.
     pub fn blocker(&self) -> &Arc<DomainBlocker> {
         &self.blocker
@@ -51,7 +57,7 @@ impl CefRuntime {
 
     /// Advances CEF's message loop work on the UI thread.
     pub fn pump_work(&self) {
-        if !self.shutdown_done.load(Ordering::Acquire) {
+        if !self.shared_state.multi_threaded() && !self.shutdown_done.load(Ordering::Acquire) {
             self.native_pump.pump();
             do_message_loop_work();
         }
@@ -183,10 +189,37 @@ impl CefRuntime {
         }
     }
 
+    /// Starts closing every tab's browser, as the first step of closing the window.
+    pub fn close_all_browsers(&self) {
+        let ids: Vec<u64> = self
+            .browsers
+            .lock()
+            .map(|list| list.iter().map(ExcaliburClientHandle::tab_id).collect())
+            .unwrap_or_default();
+        for id in ids {
+            self.close_browser(id);
+        }
+    }
+
+    /// Whether any browser, live or closing, still exists.
+    pub fn any_browser_alive(&self) -> bool {
+        let live = self
+            .browsers
+            .lock()
+            .is_ok_and(|list| list.iter().any(|h| h.browser().is_some()));
+        live || self
+            .closing_browsers
+            .lock()
+            .is_ok_and(|list| list.iter().any(|h| h.browser().is_some()))
+    }
+
     /// Removes closed handles whose underlying CEF browser has already finished closing.
+    ///
+    /// A handle still waiting for its browser (a tab woken right after it slept) has no browser
+    /// yet either, so only handles that went through closing are dropped from the live list.
     pub fn prune_closed(&self, tab_id: u64) {
         if let Ok(mut list) = self.browsers.lock() {
-            list.retain(|h| h.tab_id() != tab_id || h.browser().is_some());
+            list.retain(|h| h.tab_id() != tab_id || !h.is_closing());
         }
         if let Ok(mut closing) = self.closing_browsers.lock() {
             closing.retain(|h| h.tab_id() != tab_id || h.browser().is_some());
@@ -260,7 +293,11 @@ impl CefRuntime {
         }
 
         for _ in 0..200 {
-            do_message_loop_work();
+            // Chromium's X and IPC sources live on GLib; without them the closes never finish.
+            if !self.shared_state.multi_threaded() {
+                self.native_pump.pump();
+                do_message_loop_work();
+            }
             let all_closed = handles.iter().all(|h| h.browser().is_none());
             if all_closed {
                 break;
@@ -277,7 +314,9 @@ impl CefRuntime {
         drop(handles);
 
         shutdown();
-        let _ = std::fs::remove_dir_all(&self.cache_dir);
+        if let Some(dir) = &self.ephemeral_cache_dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     fn with_browser(&self, tab_id: u64, f: impl FnOnce(Browser)) {

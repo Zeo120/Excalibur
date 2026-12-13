@@ -15,7 +15,7 @@ wrap_focus_handler! {
 
     impl FocusHandler {
         fn on_got_focus(&self, _browser: Option<&mut Browser>) {
-            let _ = self.ctx.event_tx.send(CefEvent::PageFocused {
+            self.ctx.state.emit(CefEvent::PageFocused {
                 tab_id: self.ctx.tab_id,
                 by_click: crate::platform::pointer_button_down(),
             });

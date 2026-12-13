@@ -12,7 +12,7 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
-cef = "158.0.0"
+cef = "158.1.1"
 eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow"] }
 egui = "0.37.0"
 raw-window-handle = "0.6.2"

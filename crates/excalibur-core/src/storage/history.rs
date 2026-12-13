@@ -4,7 +4,7 @@ use rusqlite::params;
 
 use super::{unix_now, Storage};
 
-/// History rows kept on disk; older visits are dropped on the hundredth insert.
+/// History rows kept on disk; older visits are dropped each time the database is opened.
 const HISTORY_LIMIT: usize = 10_000;
 
 /// Recorded history visit.
@@ -37,13 +37,12 @@ impl Storage {
                 params![trimmed, clean_title, unix_now()],
             )
             .map_err(|e| format!("Failed to record history: {e}"))?;
-
-        let inserts = self.history_inserts.get().wrapping_add(1);
-        self.history_inserts.set(inserts);
-        if inserts.is_multiple_of(100) {
-            self.trim_history(HISTORY_LIMIT)?;
-        }
         Ok(())
+    }
+
+    /// Drops all but the newest [`HISTORY_LIMIT`] rows; run once per start.
+    pub(super) fn trim_history_to_limit(&self) -> Result<(), String> {
+        self.trim_history(HISTORY_LIMIT)
     }
 
     /// Keeps only the newest `limit` history rows.

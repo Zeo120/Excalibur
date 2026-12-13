@@ -12,6 +12,7 @@ pub fn run(
     storage: Storage,
     runtime: Rc<CefRuntime>,
     url: String,
+    instance: Option<crate::platform::Instance>,
 ) -> ExitCode {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -39,6 +40,7 @@ pub fn run(
                 storage,
                 runtime_for_ui,
                 url,
+                instance,
             )))
         }),
     );

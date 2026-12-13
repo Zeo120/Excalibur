@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Upload picker regression check</title>
+<h1>Upload picker regression check</h1>
+<p>Choose files and check their names below. Cancel must leave the previous selection intact.</p>
+<p><label>Any single file <input type="file"></label></p>
+<p><label>Multiple text files <input type="file" multiple accept=".txt"></label></p>
+<p><label>Images (MIME wildcard) <input type="file" multiple accept="image/*"></label></p>
+<p><label>PDF or text (MIME + extension) <input type="file" accept="application/pdf,.txt"></label></p>
+<p><label>Unknown MIME (Chromium may discard the filter) <input type="file" accept="application/x-excalibur-unknown"></label></p>
+<pre id="result">No selection yet</pre>
+<script>
+document.addEventListener("change", event => {
+  if (event.target.type === "file") {
+    document.getElementById("result").textContent = Array.from(
+      event.target.files, file => `${file.name} (${file.size} bytes)`
+    ).join("\n");
+  }
+});
+</script>

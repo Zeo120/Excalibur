@@ -264,6 +264,24 @@ impl ExcaliburBrowserApp {
 
         let ram_color = theme::TEXT_MUTED;
 
+        if !self.runtime.is_sandboxed() {
+            let resp = ui.add(
+                egui::Label::new(
+                    egui::RichText::new("UNSANDBOXED")
+                        .monospace()
+                        .size(11.0)
+                        .strong()
+                        .color(theme::STATUS_DANGER),
+                )
+                .selectable(false),
+            );
+            self.hint(
+                &resp,
+                "Chromium's sandbox could not start, so a hacked page could reach your files. \
+                 Allow unprivileged user namespaces to fix it.",
+            );
+        }
+
         if toolbar_w >= 760.0 {
             let resp = ui.add(
                 egui::Label::new(

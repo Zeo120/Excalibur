@@ -9,6 +9,15 @@ impl ExcaliburBrowserApp {
             let omnibox_focused =
                 ctx.memory(|m| m.has_focus(self.omnibox_id)) || self.focus_omnibox_next_frame;
             match event {
+                CefEvent::FileDialog { tab_id, request } => {
+                    if Some(tab_id) == active_id && self.closing_since.is_none() {
+                        if let Some(tab) = self.tabs.tab(tab_id).filter(|tab| !tab.is_sleeping) {
+                            self.drawer.open_upload(tab_id, tab.url.clone(), request);
+                            self.focus_host_next_frame = true;
+                            ctx.request_repaint();
+                        }
+                    }
+                }
                 CefEvent::ContextInitialized => {
                     ctx.request_repaint();
                 }
@@ -63,6 +72,7 @@ impl ExcaliburBrowserApp {
                     }
                 }
                 CefEvent::AddressChanged { tab_id, url } => {
+                    self.drawer.cancel_upload_for(tab_id);
                     let host_changed = self
                         .tabs
                         .tab(tab_id)
@@ -84,6 +94,9 @@ impl ExcaliburBrowserApp {
                     can_go_back,
                     can_go_forward,
                 } => {
+                    if is_loading {
+                        self.drawer.cancel_upload_for(tab_id);
+                    }
                     let finished_loading = self
                         .tabs
                         .tab(tab_id)
@@ -112,6 +125,26 @@ impl ExcaliburBrowserApp {
                     if let Some(tab) = self.tabs.tab_mut(tab_id) {
                         tab.load_progress = progress;
                     }
+                    ctx.request_repaint();
+                }
+                CefEvent::Download {
+                    name,
+                    percent,
+                    state,
+                } => {
+                    let (text, ended) = match state {
+                        DownloadState::InProgress if percent > 0 => {
+                            (format!("Downloading {name}: {percent} %"), None)
+                        }
+                        DownloadState::InProgress => (format!("Downloading {name}"), None),
+                        DownloadState::Complete => {
+                            (format!("Saved {name} to Downloads"), Some(Instant::now()))
+                        }
+                        DownloadState::Failed => {
+                            (format!("Download of {name} failed"), Some(Instant::now()))
+                        }
+                    };
+                    self.download_status = Some((text, ended));
                     ctx.request_repaint();
                 }
                 CefEvent::RequestBlocked { tab_id } => {
@@ -192,6 +225,7 @@ impl ExcaliburBrowserApp {
                     ctx.request_repaint();
                 }
                 CefEvent::BrowserClosed { tab_id } => {
+                    self.drawer.cancel_upload_for(tab_id);
                     self.runtime.prune_closed(tab_id);
                     ctx.request_repaint();
                 }

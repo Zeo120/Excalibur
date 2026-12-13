@@ -1,6 +1,6 @@
 //! Windows implementation of memory sampling and default data/cache directories.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::memory::MemorySnapshot;
 
@@ -111,4 +111,14 @@ pub fn default_data_dir() -> Option<PathBuf> {
 /// Returns `%LOCALAPPDATA%\Excalibur\Cache`.
 pub fn default_cache_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Excalibur").join("Cache"))
+}
+
+/// Creates `path` and missing parents; `%LOCALAPPDATA%` is already private to the user.
+pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)
+}
+
+/// Returns `%USERPROFILE%\Downloads`.
+pub fn default_download_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").map(|dir| PathBuf::from(dir).join("Downloads"))
 }

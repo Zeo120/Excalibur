@@ -8,5 +8,7 @@ mod platform;
 mod runtime;
 
 pub use bootstrap::{bootstrap_cef, CefLibraryGuard, StartupOutcome};
-pub use client::{BrowserShortcut, CefEvent, ExcaliburClientHandle, HostKey, HostKeyCode};
+pub use client::{
+    BrowserShortcut, CefEvent, DownloadState, ExcaliburClientHandle, HostKey, HostKeyCode,
+};
 pub use runtime::CefRuntime;

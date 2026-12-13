@@ -7,6 +7,7 @@ impl ExcaliburBrowserApp {
         let Some(active_id) = self.active_tab_id() else {
             return;
         };
+        self.drawer.cancel_upload_for(active_id);
         let target = normalize_url_or_search(&self.omnibox_text, &self.config.search_template);
         self.omnibox_text = target.clone();
         let host_changed = self

@@ -48,7 +48,7 @@ wrap_download_image_callback! {
             let mut rgba = vec![0u8; expected];
             let read = bin.data(Some(&mut rgba), 0);
             if read == expected {
-                let _ = self.ctx.event_tx.send(CefEvent::FaviconUpdated {
+                self.ctx.state.emit(CefEvent::FaviconUpdated {
                     tab_id: self.ctx.tab_id,
                     width: w,
                     height: h,

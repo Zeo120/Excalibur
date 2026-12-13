@@ -172,6 +172,8 @@ impl TabManager {
         tab.is_sleeping = true;
         tab.is_loading = false;
         tab.browser_created = false;
+        tab.can_go_back = false;
+        tab.can_go_forward = false;
         true
     }
 
