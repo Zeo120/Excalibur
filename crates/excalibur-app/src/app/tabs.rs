@@ -185,7 +185,13 @@ impl ExcaliburBrowserApp {
             self.sleep_tab(id);
         }
         if let Some(id) = actions.wake {
-            self.wake_tab(id);
+            // A background tab only gets a page once it is shown, so waking it
+            // means switching to it (select_tab wakes it).
+            if self.active_tab_id() == Some(id) {
+                self.wake_tab(id);
+            } else {
+                self.switch_to_tab(ctx, id);
+            }
         }
         if let Some(url) = actions.duplicate_url {
             self.open_new_tab(ctx, url, false);

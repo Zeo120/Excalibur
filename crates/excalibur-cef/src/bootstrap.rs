@@ -32,7 +32,7 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
     };
 
     let (event_tx, event_rx) = std::sync::mpsc::channel();
-    let shared_state = Arc::new(SharedAppState::new(config, event_tx.clone()));
+    let shared_state = Arc::new(SharedAppState::new(config, event_tx));
     let mut app = ExcaliburApp::new(shared_state.clone());
 
     let type_switch = CefString::from("type");
@@ -104,7 +104,6 @@ pub fn bootstrap_cef(config: &BrowserConfig) -> Result<StartupOutcome, String> {
         shared_state,
         blocker: Arc::new(DomainBlocker::new(config.ad_block_enabled)),
         event_rx,
-        event_tx,
         browsers: Arc::new(Mutex::new(Vec::new())),
         closing_browsers: Arc::new(Mutex::new(Vec::new())),
         shutdown_done: AtomicBool::new(false),

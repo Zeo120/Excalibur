@@ -105,9 +105,6 @@ impl TabManager {
         let active_id = self.active_tab_id();
         let new_pinned = !self.tabs[pos].pinned;
         self.tabs[pos].pinned = new_pinned;
-        if new_pinned {
-            self.tabs[pos].is_sleeping = false;
-        }
 
         let tab = self.tabs.remove(pos);
         let insert_at = self.tabs.iter().filter(|t| t.pinned).count();
@@ -277,6 +274,18 @@ mod tests {
 
         assert_eq!(mgr.toggle_pin(t2), Some(false));
         assert_eq!(mgr.tabs()[0].id, t2);
+    }
+
+    #[test]
+    fn pinning_a_sleeping_tab_keeps_it_asleep() {
+        let mut mgr = TabManager::new();
+        let t1 = mgr.open_tab("https://a.example");
+        let t2 = mgr.open_tab("https://b.example");
+        mgr.select_tab(t1);
+        assert!(mgr.mark_sleeping(t2));
+
+        assert_eq!(mgr.toggle_pin(t2), Some(true));
+        assert!(mgr.tab(t2).unwrap().is_sleeping);
     }
 
     #[test]

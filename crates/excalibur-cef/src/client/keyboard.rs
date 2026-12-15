@@ -71,10 +71,11 @@ wrap_keyboard_handler! {
                             .filter_map(Result::ok)
                             .find(|c| !c.is_control());
                         if let Some(c) = text {
-                            let _ = self
-                                .ctx
-                                .event_tx
-                                .send(CefEvent::HostKey(HostKey::Text(c.to_string())));
+                            // emit, not a bare send: with Chromium on its own thread nothing
+                            // else wakes the UI, so the letter would wait for the next repaint.
+                            self.ctx
+                                .state
+                                .emit(CefEvent::HostKey(HostKey::Text(c.to_string())));
                         }
                     }
                 }

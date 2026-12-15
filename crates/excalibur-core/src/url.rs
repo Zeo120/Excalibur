@@ -17,12 +17,9 @@ pub fn normalize_url_or_search(input: &str, search_template: &str) -> String {
     }
 
     let has_whitespace = trimmed.chars().any(char::is_whitespace);
-    if !has_whitespace && (looks_like_host(trimmed) || lower.starts_with("localhost")) {
-        let scheme = if lower.starts_with("localhost") || is_loopback_ip(trimmed) {
-            "http"
-        } else {
-            "https"
-        };
+    let local = lower.starts_with("localhost") || is_local_ip(trimmed);
+    if !has_whitespace && (looks_like_host(trimmed) || local) {
+        let scheme = if local { "http" } else { "https" };
         return format!("{scheme}://{trimmed}");
     }
 
@@ -36,10 +33,20 @@ fn looks_like_host(input: &str) -> bool {
     host_only.contains('.') && !host_only.starts_with('.') && !host_only.ends_with('.')
 }
 
-fn is_loopback_ip(input: &str) -> bool {
+/// Loopback or private-network IPv4 host, or `[::1]`, with optional port and path.
+/// These serve plain http (routers, LAN and dev servers), so https would fail.
+fn is_local_ip(input: &str) -> bool {
     let host_part = input.split('/').next().unwrap_or(input);
+    if let Some(rest) = host_part.strip_prefix('[') {
+        let v6 = rest.split(']').next().unwrap_or(rest);
+        return v6
+            .parse::<std::net::Ipv6Addr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    }
     let host_only = host_part.split(':').next().unwrap_or(host_part);
-    host_only == "127.0.0.1" || host_only == "::1"
+    host_only
+        .parse::<std::net::Ipv4Addr>()
+        .is_ok_and(|ip| ip.is_loopback() || ip.is_private())
 }
 
 fn percent_encode_query(query: &str) -> String {
@@ -90,6 +97,33 @@ mod tests {
         assert_eq!(
             normalize_url_or_search("127.0.0.1:8080", SEARCH),
             "http://127.0.0.1:8080"
+        );
+    }
+
+    #[test]
+    fn local_ips_use_http() {
+        for (input, expected) in [
+            ("192.168.1.1", "http://192.168.1.1"),
+            ("10.0.0.5:8080/admin", "http://10.0.0.5:8080/admin"),
+            ("172.16.0.1", "http://172.16.0.1"),
+            ("172.31.255.1/x", "http://172.31.255.1/x"),
+            ("127.1.2.3", "http://127.1.2.3"),
+            ("[::1]", "http://[::1]"),
+            ("[::1]:3000/test", "http://[::1]:3000/test"),
+        ] {
+            assert_eq!(normalize_url_or_search(input, SEARCH), expected);
+        }
+    }
+
+    #[test]
+    fn public_ips_stay_https() {
+        assert_eq!(
+            normalize_url_or_search("8.8.8.8", SEARCH),
+            "https://8.8.8.8"
+        );
+        assert_eq!(
+            normalize_url_or_search("172.32.0.1", SEARCH),
+            "https://172.32.0.1"
         );
     }
 

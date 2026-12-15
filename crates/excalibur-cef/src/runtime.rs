@@ -22,7 +22,6 @@ pub struct CefRuntime {
     pub(crate) shared_state: Arc<SharedAppState>,
     pub(crate) blocker: Arc<DomainBlocker>,
     pub(crate) event_rx: std::sync::mpsc::Receiver<CefEvent>,
-    pub(crate) event_tx: std::sync::mpsc::Sender<CefEvent>,
     pub(crate) browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
     pub(crate) closing_browsers: Arc<Mutex<Vec<ExcaliburClientHandle>>>,
     pub(crate) shutdown_done: AtomicBool,
@@ -87,7 +86,6 @@ impl CefRuntime {
             tab_id,
             handle.clone(),
             self.blocker.clone(),
-            self.event_tx.clone(),
             self.shared_state.clone(),
         );
 

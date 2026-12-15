@@ -3,7 +3,6 @@
 
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, Ordering},
-    mpsc::Sender,
     Arc, Mutex,
 };
 
@@ -191,7 +190,6 @@ struct ClientContext {
     tab_id: u64,
     handle: ExcaliburClientHandle,
     blocker: Arc<DomainBlocker>,
-    event_tx: Sender<CefEvent>,
     state: Arc<SharedAppState>,
     last_favicon_url: Mutex<String>,
     last_page_host: Mutex<String>,
@@ -202,14 +200,12 @@ pub fn build_client(
     tab_id: u64,
     handle: ExcaliburClientHandle,
     blocker: Arc<DomainBlocker>,
-    event_tx: Sender<CefEvent>,
     state: Arc<SharedAppState>,
 ) -> Client {
     let ctx = Arc::new(ClientContext {
         tab_id,
         handle,
         blocker,
-        event_tx,
         state,
         last_favicon_url: Mutex::new(String::new()),
         last_page_host: Mutex::new(String::new()),
