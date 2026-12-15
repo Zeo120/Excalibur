@@ -237,7 +237,7 @@ impl ExcaliburBrowserApp {
         text_rect
     }
 
-    /// Right end of the toolbar: memory readout and "sleep idle tabs".
+    /// Right end of the toolbar: "sleep idle tabs" and the unsandboxed warning.
     pub(super) fn render_utility_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -262,8 +262,6 @@ impl ExcaliburBrowserApp {
             }
         }
 
-        let ram_color = theme::TEXT_MUTED;
-
         if !self.runtime.is_sandboxed() {
             let resp = ui.add(
                 egui::Label::new(
@@ -280,43 +278,6 @@ impl ExcaliburBrowserApp {
                 "Chromium's sandbox could not start, so a hacked page could reach your files. \
                  Allow unprivileged user namespaces to fix it.",
             );
-        }
-
-        if toolbar_w >= 760.0 {
-            let resp = ui.add(
-                egui::Label::new(
-                    egui::RichText::new(self.memory_label.as_str())
-                        .monospace()
-                        .size(11.0)
-                        .color(ram_color),
-                )
-                .selectable(false),
-            );
-            if resp.hovered() {
-                self.status_hint = Some(format!(
-                    "Host: {:.1} MB | Chromium ({} procs): {:.1} MB | Sleeping tabs: {}",
-                    self.memory.host_mb,
-                    self.memory.child_process_count,
-                    self.memory.chromium_mb,
-                    snap.sleeping_count
-                ));
-            }
-        } else {
-            let (dot_rect, resp) = ui.allocate_exact_size(
-                egui::vec2(theme::MEMORY_DOT, theme::MEMORY_DOT),
-                egui::Sense::hover(),
-            );
-            ui.painter()
-                .circle_filled(dot_rect.center(), theme::MEMORY_DOT / 2.0, ram_color);
-            if resp.hovered() {
-                self.status_hint = Some(format!(
-                    "Host: {:.1} MB | Chromium ({} procs): {:.1} MB | Sleeping tabs: {}",
-                    self.memory.host_mb,
-                    self.memory.child_process_count,
-                    self.memory.chromium_mb,
-                    snap.sleeping_count
-                ));
-            }
         }
     }
 

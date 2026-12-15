@@ -13,7 +13,7 @@ Excalibur is a low-memory desktop browser written in Rust. Native browser chrome
   - `DomainBlocker`: Pre-network ad/tracker domain matching.
   - `Storage`: SQLite WAL persistence for browsing history and `BrowserConfig` settings.
   - `normalize_url_or_search`: Omnibox URL vs. search query normalization.
-  - `sample_process_tree_memory`: Live OS host + descendant Chromium RAM sampler (Windows Toolhelp / Linux `/proc`).
+  - `system_available_pct`: System memory pressure check that puts idle tabs to sleep sooner when RAM runs low.
 - **[crates/excalibur-cef](crates/excalibur-cef)**:
   - `CefRuntime`: CEF initialization (Chromium's sandbox is on when the machine allows unprivileged user namespaces, otherwise Excalibur starts unsandboxed with a warning; Chromium runs its message loop on its own thread, `EXCALIBUR_CEF_THREAD=0` pumps it from egui instead; `--renderer-process-limit`, background services stripped), child browser lifecycle, visibility/resize management, and clean shutdown.
   - `ExcaliburClientHandle` / handlers: Custom Windows `do_close` destroying only the child HWND (so closing one tab never closes the browser window), popup routing to managed tabs, shortcut interception, subresource blocking, and favicon fetching via `on_favicon_urlchange` + `download_image`.
@@ -34,7 +34,7 @@ crates/
 │   ├── url.rs                 # omnibox input -> URL or search
 │   ├── blocker.rs             # ad/tracker host matcher
 │   ├── tab.rs                 # TabManager: tabs, pinning, sleep
-│   ├── memory.rs              # process-tree RAM sampling
+│   ├── memory.rs              # system memory pressure check
 │   ├── platform/mod.rs        # #[path] to linux/src/core.rs or windows/src/core.rs
 │   └── storage/               # SQLite (WAL)
 │       ├── mod.rs             # Storage: open, schema, db path
@@ -74,12 +74,12 @@ crates/
         └── domain.rs          # domain label / monogram helpers
 
 linux/src/                     # OS-specific code, pulled in via #[path]
-├── core.rs                    # RAM sampling, default data/cache dirs
+├── core.rs                    # memory pressure, default data/cache dirs
 ├── cef.rs                     # X11 child-window embedding, sandbox check, GLib pump (pumped mode)
 └── app.rs                     # single-instance socket ($XDG_RUNTIME_DIR/excalibur.sock)
 
 windows/src/                   # OS-specific code, pulled in via #[path]
-├── core.rs                    # RAM sampling, default data/cache dirs
+├── core.rs                    # memory pressure, default data/cache dirs
 ├── cef.rs                     # Win32 child-window embedding, sandbox stub
 └── app.rs                     # system font loading
 ```

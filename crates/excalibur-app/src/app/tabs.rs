@@ -61,8 +61,6 @@ impl ExcaliburBrowserApp {
         for id in self.tabs.idle_sleepable_ids() {
             self.sleep_tab(id);
         }
-        let _ = self.memory_trigger_tx.send(());
-        self.last_memory_poll = Instant::now();
     }
 
     pub(super) fn wake_tab(&mut self, tab_id: u64) {
@@ -132,17 +130,7 @@ impl ExcaliburBrowserApp {
     }
 
     pub(super) fn run_housekeeping(&mut self) {
-        while let Ok(snap) = self.memory_result_rx.try_recv() {
-            if snap != self.memory {
-                self.memory = snap;
-                self.memory_label = format_ram_label(snap.total_mb);
-            }
-        }
-        if self.last_memory_poll.elapsed() >= Duration::from_secs(5) {
-            self.last_memory_poll = Instant::now();
-            let _ = self.memory_trigger_tx.send(());
-        }
-        if self.last_housekeeping.elapsed() < Duration::from_secs(2) {
+        if self.last_housekeeping.elapsed() < HOUSEKEEPING_INTERVAL {
             return;
         }
         self.last_housekeeping = Instant::now();
@@ -152,7 +140,8 @@ impl ExcaliburBrowserApp {
             self.sleep_tab(id);
         }
 
-        if self.memory.system_available_pct < 15.0 {
+        // Under memory pressure, free one more tab every tick.
+        if system_available_pct() < 15.0 {
             if let Some(id) = self.tabs.least_recently_active_sleepable() {
                 self.sleep_tab(id);
             }

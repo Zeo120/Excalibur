@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "excalibur-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "eframe",
  "egui",
@@ -846,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "excalibur-cef"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cef",
  "excalibur-core",
@@ -857,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "excalibur-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "windows-sys 0.61.2",

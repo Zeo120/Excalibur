@@ -76,7 +76,19 @@ impl Storage {
             .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
 
         // Older databases stored one row per visit: keep the newest row per URL before the
-        // unique index makes duplicates impossible.
+        // unique index makes duplicates impossible. Once the index exists there is nothing
+        // to migrate, and the full-table scan would only slow every start.
+        let migrated = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_history_url'",
+                [],
+                |_| Ok(()),
+            )
+            .is_ok();
+        if migrated {
+            return Ok(());
+        }
         self.conn
             .execute_batch(
                 "DELETE FROM history WHERE id IN (

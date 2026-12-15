@@ -18,8 +18,7 @@ use std::{
 
 use excalibur_cef::{BrowserShortcut, CefEvent, CefRuntime, DownloadState, HostKey, HostKeyCode};
 use excalibur_core::{
-    normalize_url_or_search, sample_process_tree_memory, BrowserConfig, MemorySnapshot, Storage,
-    TabInfo, TabManager,
+    normalize_url_or_search, system_available_pct, BrowserConfig, Storage, TabInfo, TabManager,
 };
 use raw_window_handle::HasWindowHandle;
 
@@ -79,8 +78,10 @@ struct ActiveUiSnapshot {
     is_sleeping: bool,
     tab_blocked: u64,
     idle_sleepable_count: usize,
-    sleeping_count: usize,
 }
+
+/// How often idle tabs are checked for sleep; also the idle redraw tick.
+const HOUSEKEEPING_INTERVAL: Duration = Duration::from_secs(2);
 
 pub struct ExcaliburBrowserApp {
     config: BrowserConfig,
@@ -101,12 +102,7 @@ pub struct ExcaliburBrowserApp {
     closed: VecDeque<String>,
     last_bounds: Option<(i32, i32, i32, i32)>,
     last_window_title: String,
-    memory: MemorySnapshot,
-    memory_label: String,
-    memory_trigger_tx: mpsc::Sender<()>,
-    memory_result_rx: mpsc::Receiver<MemorySnapshot>,
     last_housekeeping: Instant,
-    last_memory_poll: Instant,
     /// Set when the window close was deferred so the tabs can close first.
     closing_since: Option<Instant>,
     /// URLs from later launches of Excalibur, each opened as a tab.
@@ -139,25 +135,6 @@ impl ExcaliburBrowserApp {
         let mut tabs = TabManager::new();
         tabs.open_tab(initial_url.clone());
         let drawer = DrawerState::new(&config);
-        let memory = sample_process_tree_memory();
-        let (memory_trigger_tx, memory_trigger_rx) = mpsc::channel::<()>();
-        let (memory_result_tx, memory_result_rx) = mpsc::channel::<MemorySnapshot>();
-        let bg_ctx = cc.egui_ctx.clone();
-        std::thread::Builder::new()
-            .name("excalibur-mem-sampler".to_owned())
-            .stack_size(128 * 1024)
-            .spawn(move || {
-                while memory_trigger_rx.recv().is_ok() {
-                    while memory_trigger_rx.try_recv().is_ok() {}
-                    let snap = sample_process_tree_memory();
-                    if memory_result_tx.send(snap).is_err() {
-                        break;
-                    }
-                    bg_ctx.request_repaint();
-                }
-            })
-            .ok();
-
         let (launch_tx, launch_rx) = mpsc::channel::<String>();
         if let Some(instance) = instance.as_mut() {
             let launch_ctx = cc.egui_ctx.clone();
@@ -187,12 +164,7 @@ impl ExcaliburBrowserApp {
             closed: VecDeque::new(),
             last_bounds: None,
             last_window_title: "Excalibur".to_owned(),
-            memory,
-            memory_label: format_ram_label(memory.total_mb),
-            memory_trigger_tx,
-            memory_result_rx,
             last_housekeeping: now,
-            last_memory_poll: now,
             closing_since: None,
             launch_rx,
             _instance: instance,
@@ -266,9 +238,9 @@ impl eframe::App for ExcaliburBrowserApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         self.run_housekeeping();
-        // CEF's on_schedule_message_pump_work triggers immediate repaints when active;
-        // 500ms keeps idle housekeeping/sleep checks alive without burning 30Hz wakeups.
-        ctx.request_repaint_after(Duration::from_millis(500));
+        // Chromium events and input each wake the UI themselves; this tick
+        // only keeps the housekeeping (tab sleep) checks running, so it matches their period.
+        ctx.request_repaint_after(HOUSEKEEPING_INTERVAL);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -329,7 +301,6 @@ impl eframe::App for ExcaliburBrowserApp {
             is_sleeping,
             tab_blocked,
             idle_sleepable_count: self.tabs.idle_sleepable_count(),
-            sleeping_count: self.tabs.tabs().iter().filter(|t| t.is_sleeping).count(),
         };
 
         let mut chrome = ChromeActions::default();
@@ -584,13 +555,5 @@ fn edge_resize_handles(ctx: &egui::Context) {
             }
             return;
         }
-    }
-}
-
-fn format_ram_label(total_mb: f64) -> String {
-    if total_mb >= 1024.0 {
-        format!("RAM {:.1} GB", total_mb / 1024.0)
-    } else {
-        format!("RAM {:.0} MB", total_mb)
     }
 }

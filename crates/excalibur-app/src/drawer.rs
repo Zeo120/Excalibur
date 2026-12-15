@@ -202,14 +202,18 @@ impl DrawerState {
             if resp.changed() {
                 self.history_typed_at = Some(std::time::Instant::now());
             }
-            if self
-                .history_typed_at
-                .is_some_and(|at| at.elapsed() >= std::time::Duration::from_millis(250))
-            {
-                self.history_typed_at = None;
-                self.history = storage
-                    .search_history(&self.history_query, 100)
-                    .unwrap_or_default();
+            if let Some(at) = self.history_typed_at {
+                let debounce = std::time::Duration::from_millis(250);
+                let waited = at.elapsed();
+                if waited >= debounce {
+                    self.history_typed_at = None;
+                    self.history = storage
+                        .search_history(&self.history_query, 100)
+                        .unwrap_or_default();
+                } else {
+                    // Nothing else may redraw before the filter is due.
+                    ui.ctx().request_repaint_after(debounce - waited);
+                }
             }
             let clear = ui.button("Clear");
             hint_to(status_hint, &clear, "Clear all browsing history");

@@ -26,7 +26,6 @@ pub const STRIP_LABELS_MIN_WINDOW: f32 = 900.0;
 pub const TAB_ROW_H: f32 = 32.0;
 pub const ACCENT_BAR_W: f32 = 3.0;
 pub const PROGRESS_LINE_H: f32 = 2.0;
-pub const MEMORY_DOT: f32 = 8.0;
 
 pub fn apply_theme(ctx: &egui::Context) {
     crate::platform::install_system_fonts(ctx);
