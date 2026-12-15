@@ -1,5 +1,5 @@
-/target/
-/cef/
+target/
+cef/
 *.db
 *.db-wal
 *.db-shm
