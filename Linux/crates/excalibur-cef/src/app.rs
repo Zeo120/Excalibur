@@ -83,6 +83,24 @@ impl SharedAppState {
     }
 }
 
+/// Chromium features Excalibur turns off on top of CEF's own list (fewer idle processes, less RAM).
+const EXTRA_DISABLED_FEATURES: &[&str] = &["SpareRendererForSitePerProcess", "BackForwardCache"];
+
+/// Appends `extra` to a comma-separated Chromium feature list, skipping empty entries and duplicates.
+fn merge_feature_list(existing: &str, extra: &[&str]) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for feature in existing
+        .split(',')
+        .map(str::trim)
+        .chain(extra.iter().copied())
+    {
+        if !feature.is_empty() && !out.contains(&feature) {
+            out.push(feature);
+        }
+    }
+    out.join(",")
+}
+
 wrap_app! {
     pub struct ExcaliburApp {
         state: Arc<SharedAppState>,
@@ -125,16 +143,27 @@ wrap_app! {
             for (name, value) in [
                 ("disk-cache-size", "67108864"),
                 ("js-flags", "--optimize-for-size"),
-                (
-                    "disable-features",
-                    "SpareRendererForSitePerProcess,BackForwardCache",
-                ),
             ] {
                 command_line.append_switch_with_value(
                     Some(&CefString::from(name)),
                     Some(&CefString::from(value)),
                 );
             }
+
+            // Chromium reads only the last value of a repeated switch, so a second
+            // --disable-features would silently drop the list CEF already set (e.g. its
+            // HangWatcher opt-out). Merge into the existing value instead.
+            let features = CefString::from("disable-features");
+            let existing = if command_line.has_switch(Some(&features)) != 0 {
+                CefString::from(&command_line.switch_value(Some(&features))).to_string()
+            } else {
+                String::new()
+            };
+            let merged = merge_feature_list(&existing, EXTRA_DISABLED_FEATURES);
+            command_line.append_switch_with_value(
+                Some(&features),
+                Some(&CefString::from(merged.as_str())),
+            );
             if self.state.low_end_mode {
                 command_line.append_switch(Some(&CefString::from("enable-low-end-device-mode")));
             }
@@ -176,5 +205,34 @@ wrap_browser_process_handler! {
         fn on_schedule_message_pump_work(&self, delay_ms: i64) {
             self.state.wake(delay_ms);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_feature_list;
+
+    #[test]
+    fn merge_keeps_existing_features_and_dedups() {
+        assert_eq!(
+            merge_feature_list(
+                "EnableHangWatcher,LensOverlay",
+                &["BackForwardCache", "LensOverlay"]
+            ),
+            "EnableHangWatcher,LensOverlay,BackForwardCache"
+        );
+    }
+
+    #[test]
+    fn merge_with_no_existing_list() {
+        assert_eq!(merge_feature_list("", &["A", "B"]), "A,B");
+        assert_eq!(merge_feature_list(" , ", &["A"]), "A");
+    }
+
+    #[test]
+    fn merge_cleans_existing_list_and_is_idempotent() {
+        assert_eq!(merge_feature_list("A,,B,A,", &["B"]), "A,B");
+        let once = merge_feature_list("A", &["B", "C"]);
+        assert_eq!(merge_feature_list(&once, &["B", "C"]), once);
     }
 }
